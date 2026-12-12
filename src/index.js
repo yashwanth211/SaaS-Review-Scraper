@@ -69,7 +69,12 @@ const strategies = {
 
   try {
     console.log('Starting extraction...');
-    const reviews = await selectedStrategy(page, options.company, range);
+    const { reviews, report } = await selectedStrategy(page, options.company, range);
+    console.log(JSON.stringify(report));
+    if (!['SUCCESS', 'NO_MATCHING_REVIEWS'].includes(report.status)) {
+      process.exitCode = 1;
+      if (!reviews.length) return;
+    }
 
     const outputDir = path.resolve(__dirname, '../output');
     if (!fs.existsSync(outputDir)) {
@@ -86,6 +91,7 @@ const strategies = {
 
   } catch (error) {
     console.error('Runtime error:', error.message);
+    process.exitCode = 1;
   } finally {
     await browser.close();
   }

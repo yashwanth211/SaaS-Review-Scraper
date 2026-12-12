@@ -1,86 +1,32 @@
+const { createScraper, text, attribute } = require('../extract');
 const { publishedDate } = require('../dates');
 
-const SELECTORS = {
-  reviewCard: 'div.review-card',
-  title: 'h3',
-  reviewer: 'div.fw-600',
-  bodyText: '.text-neutral-99',
-  dateSection: 'div.text-neutral-90',
-  ratingText: '.star-rating-component span.ms-1',
-  starContainer: '.star-rating-component',
-  nextButton: 'button:has-text("Next")'
-};
-
-async function scrapeCapterra(page, company, range) {
-  const reviews = [];
-  let hasNextPage = true;
-  
-  const url = company.includes('http') 
-    ? company 
-    : `https://www.capterra.in/software/${company}`;
-
-  console.log(`Navigating: ${url}`);
-  
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-
-  while (hasNextPage) {
-    try {
-      await page.waitForSelector(SELECTORS.reviewCard, { timeout: 15000 });
-    } catch (e) {
-      console.log('No reviews found or page blocked.');
-      break;
-    }
-
-    const reviewElements = await page.locator(SELECTORS.reviewCard).all();
-
-    for (const element of reviewElements) {
-      try {
-        let rating = "N/A";
-        
-        const directRating = await element.locator(SELECTORS.ratingText).first().innerText().catch(() => "");
-        if (directRating) {
-            rating = `${directRating.trim()}/5`;
-        } else {
-            const starSection = element.locator(SELECTORS.starContainer).first();
-            const ariaLabel = await starSection.getAttribute('aria-label').catch(() => null);
-            if (ariaLabel) {
-                rating = ariaLabel.split(' ')[0] + "/5";
-            }
-        }
-
-        const headerTexts = await element.locator(SELECTORS.dateSection).allInnerTexts();
-        const reviewDate = headerTexts.map(text => publishedDate(text, 'capterra')).find(Boolean);
-
-        const title = await element.locator(SELECTORS.title).innerText().catch(() => "Review");
-        const reviewer = await element.locator(SELECTORS.reviewer).first().innerText().catch(() => "Anonymous");
-        const textBlocks = await element.locator(SELECTORS.bodyText).allInnerTexts();
-        const fullBody = textBlocks.join('\n'); 
-
-        if (reviewDate && range.includes(reviewDate)) {
-          reviews.push({
-            source: 'Capterra',
-            title: title.trim(),
-            description: fullBody.trim(),
-            date: reviewDate,
-            rating: rating,
-            reviewer: reviewer.trim()
-          });
-        }
-      } catch (err) {
-        continue;
-      }
-    }
-
-    const nextBtn = page.locator(SELECTORS.nextButton);
-    if (await nextBtn.isVisible() && await nextBtn.isEnabled()) {
-      await nextBtn.click();
-      await page.waitForTimeout(3000);
-    } else {
-      hasNextPage = false;
-    }
-  }
-
-  return reviews;
+async function readRating(card) {
+  const stars = '.star-rating-component';
+  const value = await text(card, stars + ' span.ms-1');
+  if (value) return value + '/5';
+  const label = await attribute(card, stars, 'aria-label');
+  return label ? label.split(' ')[0] + '/5' : 'N/A';
 }
 
-module.exports = scrapeCapterra;
+module.exports = createScraper({
+  name: 'Capterra',
+  url: company => company.startsWith('http') ? company : 'https://www.capterra.in/software/' + company,
+  card: 'div.review-card',
+  next: 'button:has-text("Next")',
+
+  async date(card) {
+    const headers = await card.locator('div.text-neutral-90').allInnerTexts();
+    return headers.map(header => publishedDate(header, 'capterra')).find(Boolean);
+  },
+
+  async fields(card) {
+    const sections = await card.locator('.text-neutral-99').allInnerTexts();
+    return {
+      title: await text(card, 'h3', 'Review'),
+      description: sections.join('\n').trim(),
+      rating: await readRating(card),
+      reviewer: await text(card, 'div.fw-600', 'Anonymous')
+    };
+  }
+});
