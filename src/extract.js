@@ -26,6 +26,8 @@ async function collectCard(card, adapter, range, reviews, report) {
     }
     const fields = await adapter.fields(card);
     if (!fields.description) throw new Error('Missing review body');
+    const sourceReviewId = (await card.getAttribute('data-review-id'))?.trim();
+    if (sourceReviewId) fields.sourceReviewId = sourceReviewId;
     reviews.push({ source: adapter.name, ...fields, date });
     report.extracted++;
   } catch (error) {
