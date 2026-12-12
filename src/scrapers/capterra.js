@@ -1,4 +1,4 @@
-const { DateTime } = require('luxon');
+const { publishedDate } = require('../dates');
 
 const SELECTORS = {
   reviewCard: 'div.review-card',
@@ -11,7 +11,7 @@ const SELECTORS = {
   nextButton: 'button:has-text("Next")'
 };
 
-async function scrapeCapterra(page, company, startDate, endDate) {
+async function scrapeCapterra(page, company, range) {
   const reviews = [];
   let hasNextPage = true;
   
@@ -49,36 +49,19 @@ async function scrapeCapterra(page, company, startDate, endDate) {
         }
 
         const headerTexts = await element.locator(SELECTORS.dateSection).allInnerTexts();
-        let reviewDate = DateTime.now();
-        const dateRegex = /(\d{1,2})\s([A-Za-z]+)\s(\d{4})/;
-        
-        for (const text of headerTexts) {
-          const match = text.match(dateRegex);
-          if (match) {
-            const parsedDate = DateTime.fromFormat(match[0], "d MMMM yyyy");
-            if (parsedDate.isValid) {
-              reviewDate = parsedDate;
-              break; 
-            }
-          }
-        }
+        const reviewDate = headerTexts.map(text => publishedDate(text, 'capterra')).find(Boolean);
 
         const title = await element.locator(SELECTORS.title).innerText().catch(() => "Review");
         const reviewer = await element.locator(SELECTORS.reviewer).first().innerText().catch(() => "Anonymous");
         const textBlocks = await element.locator(SELECTORS.bodyText).allInnerTexts();
         const fullBody = textBlocks.join('\n'); 
 
-        if (reviewDate < startDate) {
-          hasNextPage = false;
-          break;
-        }
-
-        if (reviewDate >= startDate && reviewDate <= endDate) {
+        if (reviewDate && range.includes(reviewDate)) {
           reviews.push({
             source: 'Capterra',
             title: title.trim(),
             description: fullBody.trim(),
-            date: reviewDate.toISODate(),
+            date: reviewDate,
             rating: rating,
             reviewer: reviewer.trim()
           });
@@ -87,8 +70,6 @@ async function scrapeCapterra(page, company, startDate, endDate) {
         continue;
       }
     }
-
-    if (!hasNextPage) break;
 
     const nextBtn = page.locator(SELECTORS.nextButton);
     if (await nextBtn.isVisible() && await nextBtn.isEnabled()) {

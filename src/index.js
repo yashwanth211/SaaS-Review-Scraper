@@ -4,7 +4,7 @@ const { chromium } = require('playwright-extra');
 const stealth = require('puppeteer-extra-plugin-stealth')();
 const fs = require('fs');
 const path = require('path');
-const { DateTime } = require('luxon');
+const { dateRange } = require('./dates');
 
 const scrapeG2 = require('./scrapers/g2');
 const scrapeCapterra = require('./scrapers/capterra');
@@ -33,16 +33,11 @@ const strategies = {
 };
 
 (async () => {
-  const startDate = DateTime.fromISO(options.start_date);
-  const endDate = DateTime.fromISO(options.end_date);
-
-  if (!startDate.isValid || !endDate.isValid) {
-    console.error('Error: Invalid date format. Use YYYY-MM-DD.');
-    process.exit(1);
-  }
-
-  if (startDate > endDate) {
-    console.error('Error: Start date cannot be after end date.');
+  let range;
+  try {
+    range = dateRange(options.start_date, options.end_date);
+  } catch (error) {
+    console.error(error.message);
     process.exit(1);
   }
 
@@ -74,14 +69,14 @@ const strategies = {
 
   try {
     console.log('Starting extraction...');
-    const reviews = await selectedStrategy(page, options.company, startDate, endDate);
+    const reviews = await selectedStrategy(page, options.company, range);
 
     const outputDir = path.resolve(__dirname, '../output');
     if (!fs.existsSync(outputDir)) {
       fs.mkdirSync(outputDir, { recursive: true });
     }
 
-    const filename = `${safeCompanyName}_${options.source}_${DateTime.now().toFormat('yyyyMMdd')}.json`;
+    const filename = `${safeCompanyName}_${options.source}_${new Date().toISOString().slice(0, 10).replaceAll('-', '')}.json`;
     const outputPath = path.join(outputDir, filename);
 
     fs.writeFileSync(outputPath, JSON.stringify(reviews, null, 2));

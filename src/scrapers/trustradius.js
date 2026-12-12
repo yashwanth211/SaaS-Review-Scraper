@@ -1,4 +1,4 @@
-const { DateTime } = require('luxon');
+const { publishedDate } = require('../dates');
 
 const SELECTORS = {
   reviewCard: 'article',
@@ -11,7 +11,7 @@ const SELECTORS = {
   viewAllLink: 'a:has-text("View all reviews")'
 };
 
-async function scrapeTrustRadius(page, company, startDate, endDate) {
+async function scrapeTrustRadius(page, company, range) {
   const reviews = [];
   let hasNextPage = true;
 
@@ -46,15 +46,8 @@ async function scrapeTrustRadius(page, company, startDate, endDate) {
     for (const element of reviewElements) {
       try {
         const rawDate = await element.locator(SELECTORS.date).first().innerText().catch(() => "");
-        const reviewDate = DateTime.fromFormat(rawDate, "MMMM dd, yyyy");
-
-        if (!reviewDate.isValid) continue;
-
-        if (reviewDate < startDate) {
-          hasNextPage = false;
-          break;
-        }
-        if (reviewDate > endDate) continue;
+        const reviewDate = publishedDate(rawDate, 'trustradius');
+        if (!reviewDate || !range.includes(reviewDate)) continue;
 
         const textSections = await element.locator(SELECTORS.bodySections).allInnerTexts();
         const fullBody = textSections.join('\n\n');
@@ -69,7 +62,7 @@ async function scrapeTrustRadius(page, company, startDate, endDate) {
           source: 'TrustRadius',
           title: title.trim(),
           description: fullBody.trim(),
-          date: reviewDate.toISODate(),
+          date: reviewDate,
           rating: rating ? `${rating}/10` : "N/A",
           reviewer: reviewer.trim()
         });
@@ -78,8 +71,6 @@ async function scrapeTrustRadius(page, company, startDate, endDate) {
         continue;
       }
     }
-
-    if (!hasNextPage) break;
 
     const nextBtn = page.locator(SELECTORS.nextButton);
     if (await nextBtn.count() > 0 && await nextBtn.isVisible()) {

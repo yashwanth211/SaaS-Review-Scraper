@@ -1,4 +1,4 @@
-const { DateTime } = require('luxon');
+const { publishedDate } = require('../dates');
 
 const SELECTORS = {
   reviewCard: 'article',
@@ -9,7 +9,7 @@ const SELECTORS = {
   nextButton: 'a:has-text("Next"), [rel="next"]'
 };
 
-async function scrapeG2(page, company, startDate, endDate) {
+async function scrapeG2(page, company, range) {
   const reviews = [];
   let hasNextPage = true;
   const url = `https://www.g2.com/products/${company}/reviews`;
@@ -42,30 +42,20 @@ async function scrapeG2(page, company, startDate, endDate) {
 
     for (const element of reviewElements) {
       try {
-        let reviewDate;
         const dateMeta = await element.locator(SELECTORS.dateMeta).getAttribute('content').catch(() => null);
 
-        if (dateMeta) {
-          reviewDate = DateTime.fromISO(dateMeta);
-        } else {
-          reviewDate = DateTime.now();
-        }
+        const reviewDate = publishedDate(dateMeta, 'g2');
 
         const title = await element.locator(SELECTORS.title).first().innerText().catch(() => "Review");
         const body = await element.locator(SELECTORS.body).first().innerText().catch(() => "");
         const reviewer = await element.locator(SELECTORS.reviewer).first().innerText().catch(() => "Anonymous");
 
-        if (reviewDate < startDate) {
-          hasNextPage = false;
-          break;
-        }
-
-        if (reviewDate >= startDate && reviewDate <= endDate) {
+        if (reviewDate && range.includes(reviewDate)) {
           reviews.push({
             source: 'G2',
             title: title.trim(),
             description: body.trim().replace(/\n/g, " "),
-            date: reviewDate.toISODate(),
+            date: reviewDate,
             reviewer: reviewer.trim()
           });
         }
@@ -73,8 +63,6 @@ async function scrapeG2(page, company, startDate, endDate) {
         continue;
       }
     }
-
-    if (!hasNextPage) break;
 
     const nextBtn = page.locator(SELECTORS.nextButton);
     if (await nextBtn.count() > 0 && await nextBtn.isVisible()) {
