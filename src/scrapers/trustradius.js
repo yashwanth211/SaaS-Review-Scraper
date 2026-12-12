@@ -1,96 +1,30 @@
-const { DateTime } = require('luxon');
+const { createScraper, text, attribute } = require('../extract');
+const { publishedDate } = require('../dates');
 
-const SELECTORS = {
-  reviewCard: 'article',
-  title: 'h4, [class*="Header_heading"]',
-  date: '[class*="Header_date"]',
-  reviewer: '[class*="Byline_name"]',
-  bodySections: '[class*="ReviewAnswer_longForm"]',
-  ratingContainer: '[data-testid="stars-container"]',
-  nextButton: 'a[aria-label="Next Page"], a:has-text("Next")',
-  viewAllLink: 'a:has-text("View all reviews")'
-};
+module.exports = createScraper({
+  name: 'TrustRadius',
+  url: company => company.startsWith('http') ? company : 'https://www.trustradius.com/products/' + company + '/reviews',
+  card: 'article',
+  next: 'a[aria-label="Next Page"], a:has-text("Next")',
 
-async function scrapeTrustRadius(page, company, startDate, endDate) {
-  const reviews = [];
-  let hasNextPage = true;
+  async prepare(page) {
+    if (await page.locator('article').count()) return;
+    const viewAll = page.locator('a:has-text("View all reviews")').first();
+    if (await viewAll.isVisible()) await viewAll.click();
+  },
 
-  const url = company.includes('http')
-    ? company
-    : `https://www.trustradius.com/products/${company}/reviews`;
+  async date(card) {
+    return publishedDate(await text(card, '[class*="Header_date"]'), 'trustradius');
+  },
 
-  console.log(`Navigating: ${url}`);
-
-  await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 });
-
-  const reviewCount = await page.locator(SELECTORS.reviewCard).count();
-  if (reviewCount === 0) {
-    const viewAll = page.locator(SELECTORS.viewAllLink);
-    if (await viewAll.count() > 0) {
-      console.log('Loading full review list...');
-      await viewAll.first().click();
-      await page.waitForLoadState('domcontentloaded');
-    }
+  async fields(card) {
+    const sections = await card.locator('[class*="ReviewAnswer_longForm"]').allInnerTexts();
+    const rating = await attribute(card, '[data-testid="stars-container"]', 'data-rating');
+    return {
+      title: await text(card, 'h4, [class*="Header_heading"]', 'Review'),
+      description: sections.join('\n\n').trim(),
+      rating: rating ? rating + '/10' : 'N/A',
+      reviewer: await text(card, '[class*="Byline_name"]', 'Verified User')
+    };
   }
-
-  while (hasNextPage) {
-    try {
-      await page.waitForSelector(SELECTORS.reviewCard, { timeout: 15000 });
-    } catch (e) {
-      console.log('No reviews found.');
-      break;
-    }
-
-    const reviewElements = await page.locator(SELECTORS.reviewCard).all();
-
-    for (const element of reviewElements) {
-      try {
-        const rawDate = await element.locator(SELECTORS.date).first().innerText().catch(() => "");
-        const reviewDate = DateTime.fromFormat(rawDate, "MMMM dd, yyyy");
-
-        if (!reviewDate.isValid) continue;
-
-        if (reviewDate < startDate) {
-          hasNextPage = false;
-          break;
-        }
-        if (reviewDate > endDate) continue;
-
-        const textSections = await element.locator(SELECTORS.bodySections).allInnerTexts();
-        const fullBody = textSections.join('\n\n');
-
-        const title = await element.locator(SELECTORS.title).first().innerText().catch(() => "Review");
-        const reviewer = await element.locator(SELECTORS.reviewer).first().innerText().catch(() => "Verified User");
-
-        const ratingElement = element.locator(SELECTORS.ratingContainer).first();
-        const rating = await ratingElement.getAttribute('data-rating').catch(() => "N/A");
-
-        reviews.push({
-          source: 'TrustRadius',
-          title: title.trim(),
-          description: fullBody.trim(),
-          date: reviewDate.toISODate(),
-          rating: rating ? `${rating}/10` : "N/A",
-          reviewer: reviewer.trim()
-        });
-
-      } catch (err) {
-        continue;
-      }
-    }
-
-    if (!hasNextPage) break;
-
-    const nextBtn = page.locator(SELECTORS.nextButton);
-    if (await nextBtn.count() > 0 && await nextBtn.isVisible()) {
-      await nextBtn.click();
-      await page.waitForTimeout(3000);
-    } else {
-      hasNextPage = false;
-    }
-  }
-
-  return reviews;
-}
-
-module.exports = scrapeTrustRadius;
+});
