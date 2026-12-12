@@ -12,7 +12,9 @@ If we needed to add a new source later, we wouldn't need to touch the main execu
 ## How to Run
 
 ### Installation
-First, clone the repository and install the dependencies. I used `playwright-extra` and the stealth plugin to ensure the browser session handles standard anti-bot checks smoothly.
+Use Node.js 20 or later. Run `npm ci` and `npx playwright install chromium`.
+Only run the browser against sources that have authorized automated collection.
+Run `npm test` for offline regression tests.
 
 The tool is controlled entirely via the command line. You need to specify the company, the source, and the date range you are interested in.
 
@@ -20,14 +22,22 @@ The tool is controlled entirely via the command line. You need to specify the co
   node src/index.js --company slack --source g2 --start_date 2024-01-01 --end_date 2024-12-31
 
 2.Capterra:
-  node src/index.js --company "[https://www.capterra.in/software/135003/slack](https://www.capterra.in/software/135003/slack)" --source capterra --start_date 2024-01-01 --end_date 2024-12-31
+  node src/index.js --company "https://www.capterra.in/software/135003/slack" --source capterra --start_date 2024-01-01 --end_date 2024-12-31
 
 3.TrustRadius:
   node src/index.js --company slack --source trustradius --start_date 2024-01-01 --end_date 2024-12-31
 
+## Extraction requirements
+
+- Accept real calendar dates in `YYYY-MM-DD` format. Include both endpoints using the review's published calendar date, even for timestamps with offsets.
+- Check every card on every available page, including reviews listed after an older review. Count missing or invalid dates separately and never substitute today's date.
+- Report the run status, pages processed, cards discovered, reviews saved, out-of-range cards, invalid dates and extraction failures. The four card counts must sum to the number discovered on completed pages.
+- Return exit code 0 for success or a verified empty range. A missing review container, HTTP error, timeout or failed extraction must produce a nonzero exit code. Stop on access denial. Never wait indefinitely for user input.
+- Keep the reviews JSON array separate from its run report. Preserve good records on partial runs and keep earlier runs intact. A failed run without usable data should write only a report.
+
 ## OUTPUT
 
-The scraper processes the raw HTML and standardizes the data into a clean JSON format. Results are automatically saved to the output/ directory with a timestamped filename (e.g., slack_capterra_20251226.json).
+The scraper processes the raw HTML and standardizes the data into a clean JSON format. Results are automatically saved to the output/ directory with a unique run identifier. Each run has a `.report.json` file alongside any review data.
 
 {
     "source": "Capterra",
