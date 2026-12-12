@@ -1,14 +1,12 @@
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { dateRange } = require('./dates');
 const { newReport } = require('./extract');
 const { saveRun } = require('./output');
+const { productKey } = require('./identity');
+const { planWindow } = require('./window');
+const { openStore } = require('./store');
 
-async function run(options, { launch, strategies, outputDir = path.join(__dirname, '../output') }) {
-  const source = options.source.toLowerCase();
-  if (!Object.hasOwn(strategies, source)) throw new Error('Unsupported source: ' + source);
-  const range = dateRange(options.start_date, options.end_date);
-  const started = new Date();
+async function extract(launch, scrape, company, range) {
   let browser;
   let reviews = [];
   let report = newReport();
@@ -20,7 +18,7 @@ async function run(options, { launch, strategies, outputDir = path.join(__dirnam
       timezoneId: 'America/New_York'
     });
     const page = await context.newPage();
-    ({ reviews, report } = await strategies[source](page, options.company, range));
+    ({ reviews, report } = await scrape(page, company, range));
   } catch (error) {
     report.status = error.name === 'TimeoutError' ? 'TIMEOUT' : 'FAILED';
     report.message = error.message;
@@ -31,16 +29,37 @@ async function run(options, { launch, strategies, outputDir = path.join(__dirnam
       report.cleanupError = error.message;
     }
   }
+  return { reviews, report };
+}
 
-  const product = options.company.split(/[?#]/)[0].split('/').filter(Boolean).pop() || 'product';
-  Object.assign(report, {
-    runId: randomUUID(), source, product,
-    startDate: options.start_date, endDate: options.end_date,
-    startedAt: started.toISOString(), durationMs: Date.now() - started
-  });
-  const complete = ['SUCCESS', 'NO_MATCHING_REVIEWS'].includes(report.status);
-  const paths = saveRun(outputDir, report, complete || reviews.length ? reviews : null);
-  return { ...paths, report, exitCode: complete && !report.cleanupError ? 0 : 1 };
+async function run(options, {
+  launch, strategies, outputDir = path.join(__dirname, '../output'),
+  dbPath = path.join(outputDir, 'reviews.sqlite'), now = () => new Date(),
+  connect = openStore, save = saveRun
+}) {
+  const source = options.source.toLowerCase();
+  if (!Object.hasOwn(strategies, source)) throw new Error('Unsupported source: ' + source);
+  const product = productKey(options.company);
+  const started = now();
+  const store = connect(dbPath);
+  try {
+    const startedAt = started.toISOString();
+    const previous = store.checkpoint(source, product);
+    const { mode, startDate, endDate, range } = planWindow(options, previous, startedAt.slice(0, 10));
+    const { reviews, report } = await extract(launch, strategies[source], options.company, range);
+    Object.assign(report, {
+      runId: randomUUID(), source, product, mode, startDate, endDate,
+      startedAt, durationMs: now() - started
+    });
+    const success = ['SUCCESS', 'NO_MATCHING_REVIEWS'].includes(report.status);
+    const complete = success && !report.cleanupError;
+    const paths = store.ingest(reviews, report, complete, unique =>
+      save(outputDir, report, success || unique.length ? unique : null)
+    );
+    return { ...paths, report, exitCode: complete ? 0 : 1 };
+  } finally {
+    store.close();
+  }
 }
 
 module.exports = { run };

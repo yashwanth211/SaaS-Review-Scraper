@@ -12,11 +12,11 @@ If we needed to add a new source later, we wouldn't need to touch the main execu
 ## How to Run
 
 ### Installation
-Use Node.js 20 or later. Run `npm ci` and `npx playwright install chromium`.
+Use Node.js 24 or later for built-in SQLite. Run `npm ci` and `npx playwright install chromium`.
 Only run the browser against sources that have authorized automated collection.
 Run `npm test` for offline regression tests.
 
-The tool is controlled entirely via the command line. You need to specify the company, the source, and the date range you are interested in.
+The tool is controlled entirely via the command line. Specify a company and source. Full loads also require a date range.
 
 Example commands for authorized use
 
@@ -25,6 +25,33 @@ node src/index.js --company slack --source g2 --start_date 2025-01-01 --end_date
 node src/index.js --company "https://www.capterra.in/software/135003/slack" --source capterra --start_date 2025-01-01 --end_date 2025-12-31
 node src/index.js --company slack --source trustradius --start_date 2025-01-01 --end_date 2025-12-31
 ```
+
+## Incremental ingestion
+
+Start with a full load for each product and source. Existing commands default to `--mode full`. An incremental run without a successful baseline stops before browser launch and explains how to create one.
+
+```sh
+node src/index.js --company slack --source trustradius --mode full --start_date 2025-01-01 --end_date 2025-12-31
+node src/index.js --company slack --source trustradius --mode incremental
+```
+
+- Full runs scan the requested dates and upsert matching reviews. They never clear existing rows.
+- Incremental runs derive both dates from the previous checkpoint and today's UTC date. They revisit the checkpoint day and the preceding seven calendar days. Omit both date flags in this mode. Sites may still require all pages to be read. Use a full backfill for older edits and late arrivals.
+- The local database in `output/reviews.sqlite` has three tables. `reviews` stores the latest version, `ingestion_runs` records run statistics and `ingestion_checkpoints` tracks successful coverage per source and product. Keep this file between runs. Existing JSON files are not imported automatically.
+- Prefer a native review ID when provided by a card. Otherwise use a fingerprint of the reviewer and publication day. For anonymous cards, use the title as an extra discriminator, or the body if no useful title exists. Fallback identity is approximate. A renamed reviewer, multiple same-day reviews by one author, or edited anonymous text may cause splits or collisions.
+- An independent content hash detects edits. Repeated identities within a batch use the last observation. Each JSON snapshot contains one copy per identity, including unchanged reviews. The report counts every matching card exactly once across `inserted`, `updated` and `skipped`. Skips include duplicates and unchanged rows.
+- Complete runs, including verified empty ranges, can advance a checkpoint through the requested end date, capped at today. A backfill cannot move it backward or jump over a gap. Partial runs keep usable records but never advance the checkpoint. Retrying is safe.
+
+### Acceptance checks
+
+| Scenario | Expected result |
+| --- | --- |
+| Load 100, replay 100, then add 10 | 100 inserts, then 100 skips, then 10 inserts and 100 skips |
+| Rating changes for an existing identity | One update and no extra row |
+| Same review on two pages | One stored row and one snapshot entry |
+| Same ID on a different source or product | Separate rows and checkpoints |
+| Failed or partial run followed by retry | Checkpoint holds until success, no duplicate rows |
+| Review published during the overlap arrives late | Captured on the next incremental run |
 
 ## Extraction requirements
 
