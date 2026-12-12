@@ -1,43 +1,60 @@
 #!/usr/bin/env node
-const { Command } = require('commander');
-const { chromium } = require('playwright-extra');
-const stealth = require('puppeteer-extra-plugin-stealth')();
+const { parseArgs } = require('node:util');
 const { run } = require('./run');
-
-const scrapeG2 = require('./scrapers/g2');
-const scrapeCapterra = require('./scrapers/capterra');
-const scrapeTrustRadius = require('./scrapers/trustradius');
-
-chromium.use(stealth);
-
-const program = new Command();
-
-program
-  .name('pulse-scraper')
-  .description('SaaS review scraper')
-  .version('1.0.0')
-  .requiredOption('-c, --company <name>', 'Company name or Full URL')
-  .requiredOption('-s, --start_date <date>', 'Start date (YYYY-MM-DD)')
-  .requiredOption('-e, --end_date <date>', 'End date (YYYY-MM-DD)')
-  .requiredOption('--source <source>', 'Source (g2, capterra, trustradius)')
-  .parse(process.argv);
-
-const options = program.opts();
-
 const strategies = {
-  g2: scrapeG2,
-  capterra: scrapeCapterra,
-  trustradius: scrapeTrustRadius
+  g2: require('./scrapers/g2'),
+  capterra: require('./scrapers/capterra'),
+  trustradius: require('./scrapers/trustradius')
 };
 
-run(options, { strategies, launch: () => chromium.launch({ headless: false }) })
-  .then(({ report, exitCode, dataPath, reportPath }) => {
-    process.exitCode = exitCode;
-    console.log(JSON.stringify(report));
-    if (dataPath) console.log('Data saved to', dataPath);
-    console.log('Report saved to', reportPath);
-  })
-  .catch(error => {
-    console.error('Error:', error.message);
-    process.exitCode = 1;
+function launch() {
+  const { chromium } = require('playwright-extra');
+  const stealth = require('puppeteer-extra-plugin-stealth')();
+  chromium.use(stealth);
+  return chromium.launch({ headless: false });
+}
+
+const usage = `Usage: node src/index.js --company <name or URL> --source <g2|capterra|trustradius>
+  --mode full          Supply --start_date and --end_date (YYYY-MM-DD). Default mode.
+  --mode incremental   Resume from a successful full load. Omit both dates.
+  -c, -s, -e           Short forms of --company, --start_date and --end_date.
+  -V, --version        Print version.
+  -h, --help           Show this help.`;
+
+async function execute(args, dependencies = {}) {
+  const { values } = parseArgs({
+    args,
+    options: {
+      company: { type: 'string', short: 'c' },
+      source: { type: 'string' },
+      mode: { type: 'string', default: 'full' },
+      start_date: { type: 'string', short: 's' },
+      end_date: { type: 'string', short: 'e' },
+      help: { type: 'boolean', short: 'h' },
+      version: { type: 'boolean', short: 'V' }
+    }
   });
+  if (values.help) return { exitCode: 0, message: usage };
+  if (values.version) return { exitCode: 0, message: require('../package.json').version };
+  for (const field of ['company', 'source']) {
+    if (!values[field]?.trim()) throw new Error('Missing --' + field);
+  }
+  return run(values, { strategies, launch, ...dependencies });
+}
+
+if (require.main === module) {
+  execute(process.argv.slice(2))
+    .then(({ report, exitCode, dataPath, reportPath, message }) => {
+      process.exitCode = exitCode;
+      if (message) return console.log(message);
+      console.log(JSON.stringify(report));
+      if (dataPath) console.log('Data saved to', dataPath);
+      console.log('Report saved to', reportPath);
+    })
+    .catch(error => {
+      console.error('Error:', error.message);
+      process.exitCode = 1;
+    });
+}
+
+module.exports = { execute };
