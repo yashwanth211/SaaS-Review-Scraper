@@ -18,14 +18,13 @@ Run `npm test` for offline regression tests.
 
 The tool is controlled entirely via the command line. You need to specify the company, the source, and the date range you are interested in.
 
-1.G2 Reviews:
-  node src/index.js --company slack --source g2 --start_date 2024-01-01 --end_date 2024-12-31
+Example commands for authorized use
 
-2.Capterra:
-  node src/index.js --company "https://www.capterra.in/software/135003/slack" --source capterra --start_date 2024-01-01 --end_date 2024-12-31
-
-3.TrustRadius:
-  node src/index.js --company slack --source trustradius --start_date 2024-01-01 --end_date 2024-12-31
+```sh
+node src/index.js --company slack --source g2 --start_date 2025-01-01 --end_date 2025-12-31
+node src/index.js --company "https://www.capterra.in/software/135003/slack" --source capterra --start_date 2025-01-01 --end_date 2025-12-31
+node src/index.js --company slack --source trustradius --start_date 2025-01-01 --end_date 2025-12-31
+```
 
 ## Extraction requirements
 
@@ -35,23 +34,42 @@ The tool is controlled entirely via the command line. You need to specify the co
 - Return exit code 0 for success or a verified empty range. A missing review container, HTTP error, timeout or failed extraction must produce a nonzero exit code. Stop on access denial. Never wait indefinitely for user input.
 - Keep the reviews JSON array separate from its run report. Preserve good records on partial runs and keep earlier runs intact. A failed run without usable data should write only a report.
 
-## OUTPUT
+## Reading a run report
 
-The scraper processes the raw HTML and standardizes the data into a clean JSON format. Results are automatically saved to the output/ directory with a unique run identifier. Each run has a `.report.json` file alongside any review data.
+The CLI prints the report and writes it under `output/`. Each filename includes the product, source, UTC run date and a unique run ID. The review array uses `.json` and its companion report uses `.report.json`.
 
+| Status | Meaning | Review file |
+| --- | --- | --- |
+| `SUCCESS` | All discovered cards were processed and some matched | Matching reviews |
+| `NO_MATCHING_REVIEWS` | All discovered cards were outside the date range | Empty array |
+| `PARTIAL_SUCCESS` | Some reviews were collected before a failure or some cards were invalid | Usable reviews |
+| `ACCESS_DENIED` | Initial navigation returned HTTP 401 or 403 | None |
+| `HTTP_ERROR` | Initial navigation returned another HTTP error | None |
+| `TIMEOUT` | An operation timed out before any usable data was collected | None |
+| `FAILED` | No usable data was collected and an error occurred | None |
+
+Check `reason`, `message`, `httpStatus` and `firstCardError` when present. A timeout alone cannot identify a CAPTCHA. A browser cleanup error also makes the exit code nonzero.
+
+For example, if a page contains five reviews and only two qualify, the counters might look like this.
+
+```json
 {
-    "source": "Capterra",
-    "title": "\"Slack for realtime communication with team\"",
-    "description": "Finally my experience with slack was its good to use slack instead of sending and receiving excessive mails. Its features also good like scheduled messages etc.\nI am using slack for realtime communication with team for productive work. I impressed with its scheduled messages and its ease of use and for its effectiveness in customer support. I can say its value for money buy.\nI am facing some issues while file sharing and noticed some issues in login it leads to login again and again for every week.",
-    "date": "2025-10-27",
-    "rating": "4.0/5",
-    "reviewer": "chaitanya prasad reddy"
-  }
+  "pages": 1,
+  "discovered": 5,
+  "extracted": 2,
+  "outOfRange": 2,
+  "invalidDates": 1,
+  "failed": 0,
+  "status": "PARTIAL_SUCCESS"
+}
+```
 
-## STRUCTURE
+## Code layout
 
-src/index.js: The main entry point and controller.
-
-src/scrapers/: Individual strategy files for each platform.
-
-output/: Where the extracted data is saved.
+- `src/index.js` parses CLI options and registers the browser and source strategies.
+- `src/run.js` validates input, controls the browser lifecycle and selects the exit code.
+- `src/scrapers/` defines each site's selectors and review fields.
+- `src/extract.js` handles page traversal, classification and counters.
+- `src/dates.js` parses publication dates and defines inclusive ranges.
+- `src/output.js` writes data and reports without overwriting previous runs.
+- `test/` exercises the adapters with simulated pages and uses temporary directories for file tests. The tests do not verify current website access or live selectors.
