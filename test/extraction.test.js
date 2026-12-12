@@ -11,6 +11,7 @@ const timeout = () => Object.assign(new Error('Timed out'), { name: 'TimeoutErro
 // Only implement the browser operations used by the three adapters.
 function card(date, body = 'Useful product') {
   return {
+    async getAttribute() { return null; },
     locator(selector) {
       const isDate = /date|neutral-90/i.test(selector);
       const isBody = /reviewBody|longForm|neutral-99/.test(selector);
@@ -117,4 +118,11 @@ test('a later timeout keeps the first page and exposes why the run stopped', asy
   assert.equal(report.status, 'PARTIAL_SUCCESS');
   assert.equal(report.reason, 'TIMEOUT');
   assert.equal(reviews.length, 1);
+});
+
+test('capture a native review identifier when the card provides one', async () => {
+  const item = card('11 August 2025');
+  item.getAttribute = async name => name === 'data-review-id' ? 'review-97' : null;
+  const { reviews } = await capterra(browserPage([[item]]), 'slack', range);
+  assert.equal(reviews[0].sourceReviewId, 'review-97');
 });

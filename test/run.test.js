@@ -18,7 +18,7 @@ function fixture(t, status) {
   };
   const reviews = ['SUCCESS', 'PARTIAL_SUCCESS'].includes(status) ? [{ title: 'Saved' }] : [];
   const scrape = async () => ({ reviews, report: { status, extracted: reviews.length } });
-  return { outputDir, browser, launch: async () => browser, strategies: { g2: scrape } };
+  return { outputDir, dbPath: ':memory:', browser, launch: async () => browser, strategies: { g2: scrape } };
 }
 
 test('a second run keeps the previous data and report', async t => {
