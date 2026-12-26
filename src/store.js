@@ -1,7 +1,7 @@
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
-const { reviewId, contentHash } = require('./identity');
+const { matchReviews, contentHash } = require('./identity');
 const { quarantineStore, migrate } = require('./quarantine');
 const { nextCheckpoint } = require('./window');
 
@@ -48,6 +48,11 @@ function createStore(db) {
     INSERT INTO ingestion_checkpoints (source, product, through_date, run_id) VALUES (?, ?, ?, ?)
     ON CONFLICT(source, product) DO UPDATE SET through_date = excluded.through_date, run_id = excluded.run_id
   `);
+  // The fallback prefix contains only "fallback:" and a fixed-length hex digest.
+  const candidates = db.prepare(`
+    SELECT review_id, title, description FROM reviews
+    WHERE source = ? AND product = ? AND review_id GLOB ?
+  `);
   const lookup = db.prepare(
     'SELECT content_hash, quality_valid FROM reviews WHERE source = ? AND product = ? AND review_id = ?'
   );
@@ -77,12 +82,15 @@ function createStore(db) {
 
   function ingest({ valid: reviews, quarantine: rejects }, report, complete, publish, correction) {
     const { source, product, runId } = report;
-    const unique = new Map();
-    for (const review of reviews) unique.set(correction?.legacy_review_id ?? reviewId(review), review);
-    const counts = { inserted: 0, updated: 0, skipped: reviews.length - unique.size };
     // Never hold the database lock while navigating a site.
     db.exec('BEGIN IMMEDIATE');
     try {
+      // Resolve identities under the same write lock as the upserts.
+      const { unique, conflicts } = matchReviews(
+        reviews, base => candidates.all(source, product, base + '*'), correction?.legacy_review_id
+      );
+      report.identityConflicts = conflicts;
+      const counts = { inserted: 0, updated: 0, skipped: reviews.length - unique.size };
       for (const rejection of rejects) quarantine.add(report, rejection);
       if (correction) quarantine.resolve(correction.id, report);
       for (const [id, row] of unique) {

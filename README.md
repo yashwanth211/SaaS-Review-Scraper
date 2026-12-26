@@ -38,8 +38,8 @@ node src/index.js --company slack --source trustradius --mode incremental
 - Full runs scan the requested dates and upsert matching reviews. They never clear existing rows.
 - Incremental runs derive both dates from the previous checkpoint and today's UTC date. They revisit the checkpoint day and the preceding seven calendar days. Omit both date flags in this mode. Sites may still require all pages to be read. Use a full backfill for older edits and late arrivals.
 - The local database in `output/reviews.sqlite` has four tables. `reviews` stores the latest version, `ingestion_runs` records run statistics and `ingestion_checkpoints` tracks successful coverage per source and product. `review_quarantine` stores rejected cards and tracks corrections. Keep this file between runs. Existing JSON files are not imported automatically.
-- Prefer a native review ID when provided by a card. Otherwise use a fingerprint of the reviewer and publication day. For anonymous cards, use the title as an extra discriminator, or the body if no useful title exists. Fallback identity is approximate. A renamed reviewer, multiple same-day reviews by one author, or edited anonymous text may cause splits or collisions.
-- An independent content hash detects edits. Repeated identities within a batch use the last observation. Each JSON snapshot contains one copy per identity, including unchanged reviews. The report counts every valid card exactly once across `inserted`, `updated` and `skipped`. Skips include duplicates and unchanged rows.
+- Prefer a native review ID when provided by a card. Otherwise use a fingerprint of the reviewer and publication day. For anonymous cards, use the title as an extra discriminator, or the body if no useful title exists. Fallback identity is approximate. If the same fallback key has different titles or descriptions, keep both observations under separate IDs and list the ambiguous group in `identityConflicts` in the run report. This applies within a batch and across runs. A genuine text edit without a native ID can appear as another review. Check flagged groups before aggregating.
+- An independent content hash detects edits. For native IDs, edits still update one row. For fallback IDs, matching title and body text (ignoring extra whitespace) identify the same observation, so rating-only changes update that row. Repeated observations within a batch use the last value. Two authors with the same display name, date and identical text remain indistinguishable without a stable source ID. Each JSON snapshot contains one copy per identity, including unchanged reviews. The report counts every valid card exactly once across `inserted`, `updated` and `skipped`. Skips include duplicates and unchanged rows.
 - Complete runs, including verified empty ranges, can advance a checkpoint through the requested end date, capped at today. A backfill cannot move it backward or jump over a gap. Partial runs keep usable records but never advance the checkpoint. Retrying is safe.
 
 ### Acceptance checks
@@ -49,6 +49,9 @@ node src/index.js --company slack --source trustradius --mode incremental
 | Load 100, replay 100, then add 10 | 100 inserts, then 100 skips, then 10 inserts and 100 skips |
 | Rating changes for an existing identity | One update and no extra row |
 | Same review on two pages | One stored row and one snapshot entry |
+| Same fallback key with two distinct texts | Two stored rows, two snapshot entries when both are present and one flagged group |
+| Reverse the order and replay | Same IDs and two skips |
+| Rerun a window where a previous version lost a review | Keep the existing row and add the missing text when the source returns it again |
 | Same ID on a different source or product | Separate rows and checkpoints |
 | Failed or partial run followed by retry | Checkpoint holds until success, no duplicate rows |
 | Review published during the overlap arrives late | Captured on the next incremental run |
