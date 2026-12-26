@@ -2,6 +2,7 @@ const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
 const { reviewId, contentHash } = require('./identity');
+const { quarantineStore, migrate } = require('./quarantine');
 const { nextCheckpoint } = require('./window');
 
 const schema = `
@@ -37,6 +38,8 @@ function openStore(filename) {
 }
 
 function createStore(db) {
+  const quarantine = quarantineStore(db);
+  migrate(db, quarantine);
   const readCheckpoint = db.prepare(
     'SELECT through_date FROM ingestion_checkpoints WHERE source = ? AND product = ?'
   );
@@ -46,16 +49,19 @@ function createStore(db) {
     ON CONFLICT(source, product) DO UPDATE SET through_date = excluded.through_date, run_id = excluded.run_id
   `);
   const lookup = db.prepare(
-    'SELECT content_hash FROM reviews WHERE source = ? AND product = ? AND review_id = ?'
+    'SELECT content_hash, quality_valid FROM reviews WHERE source = ? AND product = ? AND review_id = ?'
   );
   const upsert = db.prepare(`
     INSERT INTO reviews (source, product, review_id, content_hash, review_date, title,
-                         description, rating, reviewer, last_changed_run)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                         description, rating, reviewer, last_changed_run, rating_value,
+                         rating_max, rating_normalized, quality_valid)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
     ON CONFLICT(source, product, review_id) DO UPDATE SET
       content_hash = excluded.content_hash, review_date = excluded.review_date,
       title = excluded.title, description = excluded.description, rating = excluded.rating,
-      reviewer = excluded.reviewer, last_changed_run = excluded.last_changed_run
+      reviewer = excluded.reviewer, last_changed_run = excluded.last_changed_run,
+      rating_value = excluded.rating_value, rating_max = excluded.rating_max,
+      rating_normalized = excluded.rating_normalized, quality_valid = 1
   `);
   const log = db.prepare(`
     INSERT INTO ingestion_runs (run_id, source, product, mode, started_at, start_date, end_date,
@@ -69,27 +75,34 @@ function createStore(db) {
       report.skipped, JSON.stringify(report));
   }
 
-  function ingest(reviews, report, complete, publish) {
+  function ingest({ valid: reviews, quarantine: rejects }, report, complete, publish, correction) {
     const { source, product, runId } = report;
     const unique = new Map();
-    for (const review of reviews) unique.set(reviewId(review), review);
+    for (const review of reviews) unique.set(correction?.legacy_review_id ?? reviewId(review), review);
     const counts = { inserted: 0, updated: 0, skipped: reviews.length - unique.size };
     // Never hold the database lock while navigating a site.
     db.exec('BEGIN IMMEDIATE');
     try {
+      for (const rejection of rejects) quarantine.add(report, rejection);
+      if (correction) quarantine.resolve(correction.id, report);
       for (const [id, row] of unique) {
         const hash = contentHash(row);
         const existing = lookup.get(source, product, id);
-        if (existing?.content_hash === hash) {
+        if (existing?.quality_valid && existing.content_hash === hash) {
           counts.skipped++;
           continue;
         }
         upsert.run(source, product, id, hash, row.date ?? null, row.title ?? null,
-          row.description ?? null, row.rating ?? null, row.reviewer ?? null, runId);
+          row.description ?? null, row.rating ?? null, row.reviewer ?? null, runId,
+          row.ratingValue, row.ratingMax, row.ratingNormalized);
         if (existing) counts.updated++;
         else counts.inserted++;
       }
 
+      const accounted = counts.inserted + counts.updated + counts.skipped + rejects.length + report.outOfRange;
+      if (report.discovered - accounted !== report.reconciliationDifference) {
+        throw new Error('Storage counts do not reconcile with validation');
+      }
       const before = checkpoint(source, product);
       const after = complete ? nextCheckpoint(before, report) : before;
       if (after !== before) advance.run(source, product, after, runId);
@@ -105,7 +118,7 @@ function createStore(db) {
     }
   }
 
-  return { checkpoint, ingest, close: () => db.close() };
+  return { checkpoint, ingest, rejection: quarantine.get, close: () => db.close() };
 }
 
 module.exports = { openStore };

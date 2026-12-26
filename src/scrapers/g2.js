@@ -9,7 +9,7 @@ module.exports = createScraper({
 
   async date(card) {
     const value = await attribute(card, 'meta[itemprop="datePublished"]', 'content');
-    return publishedDate(value, 'g2');
+    return publishedDate(value, 'g2') ?? value;
   },
 
   async fields(card) {

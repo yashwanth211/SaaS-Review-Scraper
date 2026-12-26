@@ -17,6 +17,8 @@ function launch() {
 const usage = `Usage: node src/index.js --company <name or URL> --source <g2|capterra|trustradius>
   --mode full          Supply --start_date and --end_date (YYYY-MM-DD). Default mode.
   --mode incremental   Resume from a successful full load. Omit both dates.
+  --require-rating     Quarantine missing ratings.
+  --min-description-length <n>  Require at least n characters (default 1).
   -c, -s, -e           Short forms of --company, --start_date and --end_date.
   -V, --version        Print version.
   -h, --help           Show this help.`;
@@ -27,6 +29,8 @@ async function execute(args, dependencies = {}) {
     options: {
       company: { type: 'string', short: 'c' },
       source: { type: 'string' },
+      'require-rating': { type: 'boolean' },
+      'min-description-length': { type: 'string' },
       mode: { type: 'string', default: 'full' },
       start_date: { type: 'string', short: 's' },
       end_date: { type: 'string', short: 'e' },

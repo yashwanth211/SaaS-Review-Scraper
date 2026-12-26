@@ -34,4 +34,4 @@ function publishedDate(raw, source) {
   return validDate(date) ? date : null;
 }
 
-module.exports = { dateRange, publishedDate };
+module.exports = { dateRange, publishedDate, validDate };

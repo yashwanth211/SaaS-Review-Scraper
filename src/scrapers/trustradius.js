@@ -14,7 +14,8 @@ module.exports = createScraper({
   },
 
   async date(card) {
-    return publishedDate(await text(card, '[class*="Header_date"]'), 'trustradius');
+    const value = await text(card, '[class*="Header_date"]');
+    return publishedDate(value, 'trustradius') ?? value;
   },
 
   async fields(card) {

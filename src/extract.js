@@ -1,3 +1,4 @@
+const { validDate } = require('./dates');
 const { createHash } = require('node:crypto');
 
 const PAGE_TIMEOUT = 15000;
@@ -12,27 +13,31 @@ function stop(report, reason, message) {
   report.status = report.extracted ? 'PARTIAL_SUCCESS' : reason;
 }
 
-async function collectCard(card, adapter, range, reviews, report) {
+async function collectCard(card, adapter, range, reviews, report, rejected) {
   report.discovered++;
+  const raw = { source: adapter.name };
   try {
-    const date = await adapter.date(card);
-    if (!date) {
-      report.invalidDates++;
-      return;
-    }
-    if (!range.includes(date)) {
+    raw.date = await adapter.date(card) ?? null;
+    const dated = validDate(raw.date);
+    if (dated && !range.includes(raw.date)) {
       report.outOfRange++;
       return;
     }
-    const fields = await adapter.fields(card);
-    if (!fields.description) throw new Error('Missing review body');
     const sourceReviewId = (await card.getAttribute('data-review-id'))?.trim();
-    if (sourceReviewId) fields.sourceReviewId = sourceReviewId;
-    reviews.push({ source: adapter.name, ...fields, date });
+    if (sourceReviewId) raw.sourceReviewId = sourceReviewId;
+    Object.assign(raw, await adapter.fields(card));
+    if (!dated || !raw.description) {
+      if (!dated) report.invalidDates++;
+      else report.failed++;
+      rejected.push({ raw, reasons: [dated ? 'DESCRIPTION_REQUIRED' : 'INVALID_DATE'] });
+      return;
+    }
+    reviews.push(raw);
     report.extracted++;
   } catch (error) {
     report.failed++;
     report.firstCardError ??= error.message;
+    rejected.push({ raw, reasons: ['EXTRACTION_ERROR'] });
   }
 }
 
@@ -51,6 +56,7 @@ async function advance(page, adapter, previous) {
 function createScraper(adapter) {
   return async (page, company, range) => {
     const reviews = [];
+    const rejected = [];
     const report = newReport();
     const seen = new Set();
     try {
@@ -59,7 +65,7 @@ function createScraper(adapter) {
       if (status >= 400) {
         report.httpStatus = status;
         stop(report, [401, 403].includes(status) ? 'ACCESS_DENIED' : 'HTTP_ERROR', 'HTTP ' + status);
-        return { reviews, report };
+        return { reviews, report, rejected };
       }
       await adapter.prepare?.(page);
       while (true) {
@@ -72,7 +78,7 @@ function createScraper(adapter) {
         const elements = await cards.all();
         if (!elements.length) throw new Error('Review cards disappeared');
         for (const card of elements) {
-          await collectCard(card, adapter, range, reviews, report);
+          await collectCard(card, adapter, range, reviews, report, rejected);
         }
         report.pages++;
         if (!await advance(page, adapter, snapshot)) break;
@@ -85,7 +91,7 @@ function createScraper(adapter) {
     } catch (error) {
       stop(report, error.name === 'TimeoutError' ? 'TIMEOUT' : 'FAILED', error.message);
     }
-    return { reviews, report };
+    return { reviews, report, rejected };
   };
 }
 

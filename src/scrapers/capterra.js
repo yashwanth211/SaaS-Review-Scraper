@@ -17,7 +17,7 @@ module.exports = createScraper({
 
   async date(card) {
     const headers = await card.locator('div.text-neutral-90').allInnerTexts();
-    return headers.map(header => publishedDate(header, 'capterra')).find(Boolean);
+    return headers.map(header => publishedDate(header, 'capterra')).find(Boolean) ?? headers.join(' ');
   },
 
   async fields(card) {
