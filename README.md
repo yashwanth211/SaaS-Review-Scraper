@@ -53,6 +53,16 @@ node src/index.js --company slack --source trustradius --mode incremental
 | Failed or partial run followed by retry | Checkpoint holds until success, no duplicate rows |
 | Review published during the overlap arrives late | Captured on the next incremental run |
 
+## Review data quality
+
+Validate each in-range card before deduplication. Keep dates as ISO calendar days and trim text fields. A valid review needs a real publication day no later than today (UTC) and a nonempty description. The run supplies the source and product. Conflicting source or product labels are invalid.
+
+- Preserve the original rating string and derive numeric `ratingValue`, `ratingMax` and `ratingNormalized` (0–100, two decimal places). Capterra and G2 use five points, TrustRadius ten. Both 4/5 and 8/10 yield 80. Missing or N/A ratings have null numeric values. Reject malformed ratings, wrong scales and out-of-bounds values.
+- Use `--require-rating` to reject unrated reviews and `--min-description-length 20` to require at least 20 characters. The default minimum is one. Reprocessing applies the original rules.
+- Store invalid cards in `review_quarantine` with their original payload, source, product, run and reason codes. Keep any available fields on extraction errors. A run with rejects returns a nonzero exit code and keeps the prior checkpoint. Valid rows still load.
+- The pass rate is the percentage of validated cards that passed before deduplication. An empty denominator gives null. The reconciliation difference is discovered minus out-of-range, quarantined, inserted, updated and skipped counts. Any nonzero difference prevents checkpoint advancement.
+- A correction must pass validation and upsert once. Keep the rejection for audit, link its resolution to a new run, and leave the source checkpoint unchanged. Retrying a resolved ID is a no-op. A failed export must roll back the correction.
+
 ## Extraction requirements
 
 - Accept real calendar dates in `YYYY-MM-DD` format. Include both endpoints using the review's published calendar date, even for timestamps with offsets.
