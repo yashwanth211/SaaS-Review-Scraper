@@ -4,11 +4,13 @@ const { newReport } = require('./extract');
 const { saveRun } = require('./output');
 const { productKey } = require('./identity');
 const { planWindow } = require('./window');
+const { assess, rulesFor } = require('./quality');
 const { openStore } = require('./store');
 
 async function extract(launch, scrape, company, range) {
   let browser;
   let reviews = [];
+  let rejected = [];
   let report = newReport();
   try {
     browser = await launch();
@@ -18,7 +20,7 @@ async function extract(launch, scrape, company, range) {
       timezoneId: 'America/New_York'
     });
     const page = await context.newPage();
-    ({ reviews, report } = await scrape(page, company, range));
+    ({ reviews, report, rejected = [] } = await scrape(page, company, range));
   } catch (error) {
     report.status = error.name === 'TimeoutError' ? 'TIMEOUT' : 'FAILED';
     report.message = error.message;
@@ -29,7 +31,7 @@ async function extract(launch, scrape, company, range) {
       report.cleanupError = error.message;
     }
   }
-  return { reviews, report };
+  return { reviews, report, rejected };
 }
 
 async function run(options, {
@@ -37,6 +39,7 @@ async function run(options, {
   dbPath = path.join(outputDir, 'reviews.sqlite'), now = () => new Date(),
   connect = openStore, save = saveRun
 }) {
+  const rules = rulesFor(options);
   const source = options.source.toLowerCase();
   if (!Object.hasOwn(strategies, source)) throw new Error('Unsupported source: ' + source);
   const product = productKey(options.company);
@@ -46,14 +49,15 @@ async function run(options, {
     const startedAt = started.toISOString();
     const previous = store.checkpoint(source, product);
     const { mode, startDate, endDate, range } = planWindow(options, previous, startedAt.slice(0, 10));
-    const { reviews, report } = await extract(launch, strategies[source], options.company, range);
+    const { reviews, report, rejected } = await extract(launch, strategies[source], options.company, range);
     Object.assign(report, {
-      runId: randomUUID(), source, product, mode, startDate, endDate,
+      runId: randomUUID(), rules, source, product, mode, startDate, endDate,
       startedAt, durationMs: now() - started
     });
+    const batch = assess(reviews, rejected, report);
     const success = ['SUCCESS', 'NO_MATCHING_REVIEWS'].includes(report.status);
     const complete = success && !report.cleanupError;
-    const paths = store.ingest(reviews, report, complete, unique =>
+    const paths = store.ingest(batch, report, complete, unique =>
       save(outputDir, report, success || unique.length ? unique : null)
     );
     return { ...paths, report, exitCode: complete ? 0 : 1 };

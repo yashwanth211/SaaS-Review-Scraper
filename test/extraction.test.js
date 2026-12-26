@@ -126,3 +126,12 @@ test('capture a native review identifier when the card provides one', async () =
   const { reviews } = await capterra(browserPage([[item]]), 'slack', range);
   assert.equal(reviews[0].sourceReviewId, 'review-97');
 });
+
+test('bad dates and empty bodies retain recoverable fields for quarantine', async () => {
+  const page = browserPage([[card('not a date'), card('12 August 2025', '')]]);
+  const { rejected } = await capterra(page, 'slack', range);
+  assert.equal(rejected.length, 2);
+  assert.equal(rejected[0].raw.date, 'not a date');
+  assert.equal(rejected[0].raw.description, 'Useful product');
+  assert.equal(rejected[1].raw.date, '2025-08-12');
+});
