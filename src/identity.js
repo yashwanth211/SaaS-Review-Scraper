@@ -26,4 +26,39 @@ function contentHash(review) {
   return hash([review.date, review.title, review.description, review.rating, review.reviewer]);
 }
 
-module.exports = { productKey, reviewId, contentHash };
+// The old fallback key identifies a candidate group, not necessarily one review.
+// Keep case and punctuation so genuinely different texts remain recoverable.
+function textKey(review) {
+  const clean = value => (value || '').trim().replace(/\s+/g, ' ');
+  return hash([clean(review.title), clean(review.description)]);
+}
+
+function matchReviews(reviews, findCandidates, legacyId) {
+  const groups = new Map();
+  const unique = new Map();
+  for (const review of reviews) {
+    const base = legacyId ?? reviewId(review);
+    if (legacyId || base.startsWith('native:')) {
+      unique.set(base, review);
+      continue;
+    }
+
+    if (!groups.has(base)) {
+      const candidates = findCandidates(base);
+      groups.set(base, new Map(candidates.map(row => [textKey(row), row.review_id])));
+    }
+    const ids = groups.get(base);
+    const key = textKey(review);
+    // Keep existing IDs, including the first observation stored before this fix.
+    if (!ids.has(key)) ids.set(key, ids.size ? base + ':' + key : base);
+    unique.set(ids.get(key), review);
+  }
+
+  const conflicts = [];
+  for (const [fallbackId, ids] of groups) {
+    if (ids.size > 1) conflicts.push({ fallbackId, reviewIds: [...ids.values()].sort() });
+  }
+  return { unique, conflicts };
+}
+
+module.exports = { productKey, reviewId, contentHash, matchReviews };
