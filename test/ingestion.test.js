@@ -81,15 +81,16 @@ test('native identifiers are scoped by source and product, including URL aliases
   assert.equal(query('SELECT * FROM ingestion_checkpoints').length, 3);
 });
 
-test('fallback identity survives edits and distinguishes anonymous reviews by title', async t => {
+test('fallback text changes retain both observations and anonymous titles stay separate', async t => {
   const { load, query } = fixture(t);
   const named = review(0, { sourceReviewId: null });
   await load([named]);
   const edit = { ...named, reviewer: ' sam ', title: 'Updated', description: 'New', rating: '2/5' };
   const anonymous = { ...named, reviewer: 'Anonymous' };
   const result = await load([edit, anonymous, { ...anonymous, title: 'A second review' }]);
-  assert.deepEqual(totals(result.report), [2, 1, 0]);
-  assert.equal(query('SELECT * FROM reviews').length, 3);
+  assert.deepEqual(totals(result.report), [3, 0, 0]);
+  assert.equal(query('SELECT * FROM reviews').length, 4);
+  assert.equal(result.report.identityConflicts.length, 1);
 });
 
 test('incremental includes the overlap boundary, ignores older rows and accepts late arrivals', async t => {
@@ -160,4 +161,66 @@ test('browser cleanup failure preserves data but does not advance coverage', asy
   assert.equal(result.exitCode, 1);
   assert.equal(checkpoint(), '2025-01-31');
   assert.equal(read(result.dataPath).length, 1);
+});
+
+test('same display name and date preserve different reviews, even on reversed replay', async t => {
+  const { load, query } = fixture(t);
+  const first = review(1, { sourceReviewId: null });
+  const second = { ...first, title: 'Distinct second title', description: 'Different review' };
+  const result = await load([first, second, first]);
+  assert.deepEqual(totals(result.report), [2, 0, 1]);
+  assert.equal(result.report.reconciliationDifference, 0);
+  assert.deepEqual(read(result.dataPath).map(r => r.title), [first.title, second.title]);
+  const before = query('SELECT * FROM clean_reviews ORDER BY review_id');
+  assert.equal(before.length, 2);
+  const conflicts = read(result.reportPath).identityConflicts;
+  assert.equal(conflicts.length, 1);
+  assert.deepEqual(conflicts[0].reviewIds.sort(), before.map(r => r.review_id));
+  assert.deepEqual(JSON.parse(query('SELECT report_json FROM ingestion_runs')[0].report_json).identityConflicts,
+    result.report.identityConflicts);
+  const replay = await load([second, first], incremental);
+  assert.deepEqual(totals(replay.report), [0, 0, 2]);
+  assert.deepEqual(query('SELECT * FROM clean_reviews ORDER BY review_id'), before);
+});
+
+test('an existing fallback row keeps its ID when a same-title review arrives later', async t => {
+  const { load, query } = fixture(t);
+  const first = review(1, { sourceReviewId: null });
+  const second = { ...first, description: 'A second opinion' };
+  await load([first]);
+  const [original] = query('SELECT * FROM reviews');
+  const addition = await load([second], incremental);
+  assert.deepEqual(totals(addition.report), [1, 0, 0]);
+  assert.equal(addition.report.identityConflicts.length, 1);
+  const edit = await load([{ ...second, rating: '1/5' }], incremental);
+  assert.deepEqual(totals(edit.report), [0, 1, 0]);
+  const saved = query('SELECT * FROM reviews');
+  assert.deepEqual(saved.find(row => row.review_id === original.review_id), original);
+  assert.equal(saved.find(row => row.description === second.description).rating, '1/5');
+  const other = await load([second], { ...full, company: 'zoom' });
+  assert.deepEqual(other.report.identityConflicts, []);
+});
+
+test('same text with formatting or score changes still matches, and native IDs allow text edits', async t => {
+  const { load, query } = fixture(t);
+  const fallback = review(0, { sourceReviewId: null });
+  await load([fallback, review(1)]);
+  const edit = await load([
+    { ...fallback, reviewer: ' sam ', description: 'Easy  to use', rating: '2/5' },
+    review(1, { title: 'Edited', description: 'Updated body' })
+  ]);
+  assert.deepEqual(totals(edit.report), [0, 2, 0]);
+  assert.deepEqual(edit.report.identityConflicts, []);
+  assert.equal(query('SELECT * FROM reviews').length, 2);
+});
+
+test('anonymous reviews sharing a title survive replay and failed exports', async t => {
+  const { load, query } = fixture(t);
+  const a = review(0, { sourceReviewId: null, reviewer: 'Verified User' });
+  const b = { ...a, description: 'Another perspective' };
+  await load([a]);
+  await assert.rejects(load([a,b], full, null, { save() { throw new Error('Export failed'); } }), /Export failed/);
+  assert.equal(query('SELECT * FROM reviews').length, 1);
+  assert.deepEqual(totals((await load([a,b])).report), [1, 0, 1]);
+  assert.deepEqual(totals((await load([b,a])).report), [0, 0, 2]);
 });
