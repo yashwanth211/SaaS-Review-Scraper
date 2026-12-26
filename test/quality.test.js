@@ -124,3 +124,23 @@ test('upgrade a pre-quality database once without losing existing data', async t
   assert.deepEqual(query('SELECT * FROM clean_reviews').map(r => r.rating_normalized), [60]);
   assert.equal(query('SELECT * FROM review_quarantine').length, 1);
 });
+
+test('a quarantine does not hide a pagination timeout or its checkpoint impact', async t => {
+  const { load } = fixture(t);
+  const { report } = await load([good, { ...good, description: '' }], [], 'capterra', {
+    status: 'PARTIAL_SUCCESS', reason: 'TIMEOUT', message: 'Timed out on page 2'
+  });
+  assert.equal(report.reason, 'TIMEOUT');
+  assert.equal(report.quarantined, 1);
+  assert.equal(report.checkpointAfter, null);
+});
+
+test('a malformed row cannot discard the rest of a batch', async t => {
+  const { load, query } = fixture(t);
+  const { report } = await load([null, good]);
+  assert.equal(report.status, 'PARTIAL_SUCCESS');
+  assert.equal(report.inserted, 1);
+  assert.equal(report.quarantined, 1);
+  assert.equal(report.reconciliationDifference, 0);
+  assert.equal(query('SELECT raw_json FROM review_quarantine')[0].raw_json, 'null');
+});
