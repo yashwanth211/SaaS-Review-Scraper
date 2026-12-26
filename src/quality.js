@@ -29,6 +29,9 @@ function score(raw, source, required, reasons) {
 }
 
 function validate(raw, { source, product, startedAt, rules }) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return { row: null, reasons: ['INVALID_RECORD'] };
+  }
   const reasons = [];
   const field = key => {
     if (raw[key] == null) return null;
@@ -75,7 +78,7 @@ function assess(reviews, rejected, report) {
   });
   if (report.reconciliationDifference || quarantine.length) {
     report.status = valid.length ? 'PARTIAL_SUCCESS' : 'FAILED';
-    report.reason = report.reconciliationDifference ? 'RECONCILIATION_FAILED' : 'VALIDATION_FAILED';
+    report.reason ??= report.reconciliationDifference ? 'RECONCILIATION_FAILED' : 'VALIDATION_FAILED';
     report.message ??= report.reconciliationDifference ? 'Unaccounted review cards' : 'See review_quarantine';
   }
   return { valid, quarantine };

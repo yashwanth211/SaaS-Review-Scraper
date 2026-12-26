@@ -37,9 +37,9 @@ node src/index.js --company slack --source trustradius --mode incremental
 
 - Full runs scan the requested dates and upsert matching reviews. They never clear existing rows.
 - Incremental runs derive both dates from the previous checkpoint and today's UTC date. They revisit the checkpoint day and the preceding seven calendar days. Omit both date flags in this mode. Sites may still require all pages to be read. Use a full backfill for older edits and late arrivals.
-- The local database in `output/reviews.sqlite` has three tables. `reviews` stores the latest version, `ingestion_runs` records run statistics and `ingestion_checkpoints` tracks successful coverage per source and product. Keep this file between runs. Existing JSON files are not imported automatically.
+- The local database in `output/reviews.sqlite` has four tables. `reviews` stores the latest version, `ingestion_runs` records run statistics and `ingestion_checkpoints` tracks successful coverage per source and product. `review_quarantine` stores rejected cards and tracks corrections. Keep this file between runs. Existing JSON files are not imported automatically.
 - Prefer a native review ID when provided by a card. Otherwise use a fingerprint of the reviewer and publication day. For anonymous cards, use the title as an extra discriminator, or the body if no useful title exists. Fallback identity is approximate. A renamed reviewer, multiple same-day reviews by one author, or edited anonymous text may cause splits or collisions.
-- An independent content hash detects edits. Repeated identities within a batch use the last observation. Each JSON snapshot contains one copy per identity, including unchanged reviews. The report counts every matching card exactly once across `inserted`, `updated` and `skipped`. Skips include duplicates and unchanged rows.
+- An independent content hash detects edits. Repeated identities within a batch use the last observation. Each JSON snapshot contains one copy per identity, including unchanged reviews. The report counts every valid card exactly once across `inserted`, `updated` and `skipped`. Skips include duplicates and unchanged rows.
 - Complete runs, including verified empty ranges, can advance a checkpoint through the requested end date, capped at today. A backfill cannot move it backward or jump over a gap. Partial runs keep usable records but never advance the checkpoint. Retrying is safe.
 
 ### Acceptance checks
@@ -62,6 +62,28 @@ Validate each in-range card before deduplication. Keep dates as ISO calendar day
 - Store invalid cards in `review_quarantine` with their original payload, source, product, run and reason codes. Keep any available fields on extraction errors. A run with rejects returns a nonzero exit code and keeps the prior checkpoint. Valid rows still load.
 - The pass rate is the percentage of validated cards that passed before deduplication. An empty denominator gives null. The reconciliation difference is discovered minus out-of-range, quarantined, inserted, updated and skipped counts. Any nonzero difference prevents checkpoint advancement.
 - A correction must pass validation and upsert once. Keep the rejection for audit, link its resolution to a new run, and leave the source checkpoint unchanged. Retrying a resolved ID is a no-op. A failed export must roll back the correction.
+
+### Inspect and correct rejected reviews
+
+The first run upgrades the existing SQLite file in place. Back up the file before starting. Legacy records stay in `reviews`, including any invalid rows flagged with `quality_valid = 0`. Use `clean_reviews` for analytics. An upgrade checks the legacy rows once against the default rules. Subsequent runs apply the selected rules to incoming cards.
+
+```sql
+SELECT source, product, COUNT(*) AS reviews, AVG(rating_normalized) AS mean_score
+FROM clean_reviews GROUP BY source, product;
+
+SELECT id, source, product, run_id, reasons_json, raw_json
+FROM review_quarantine WHERE resolved_run_id IS NULL ORDER BY id;
+```
+
+If ID 7 has a malformed rating, verify the original score and put the corrected fields in a local JSON file. For example, for a four-star Capterra review, save `{"rating":"4/5"}` in `output/correction.json`.
+
+```sh
+node src/index.js --reprocess 7 --correction output/correction.json
+```
+
+This runs offline. Editable fields are `date`, `title`, `description`, `reviewer` and `rating`. Use the original source and product. The command keeps the raw payload and reasons, records the correction run ID and returns success on replay. Corrections may update an existing review, so check the current version before applying one. An unsuccessful correction leaves the entry open. Run the original window again to advance its checkpoint after fixing source problems.
+
+A repeated bad card produces a separate rejection per occurrence. Exceptions during extraction can leave only a partial payload. The current G2 adapter does not extract ratings, so requiring a rating will quarantine its cards.
 
 ## Extraction requirements
 
@@ -97,6 +119,14 @@ For example, if a page contains five reviews and only two qualify, the counters 
   "outOfRange": 2,
   "invalidDates": 1,
   "failed": 0,
+  "received": 3,
+  "valid": 2,
+  "quarantined": 1,
+  "qualityPassRate": 66.67,
+  "inserted": 2,
+  "updated": 0,
+  "skipped": 0,
+  "reconciliationDifference": 0,
   "status": "PARTIAL_SUCCESS"
 }
 ```
@@ -108,5 +138,9 @@ For example, if a page contains five reviews and only two qualify, the counters 
 - `src/scrapers/` defines each site's selectors and review fields.
 - `src/extract.js` handles page traversal, classification and counters.
 - `src/dates.js` parses publication dates and defines inclusive ranges.
+- `src/quality.js` enforces the schema and computes validation metrics.
+- `src/quarantine.js` migrates previous databases and manages rejection records.
+- `src/reprocess.js` handles offline corrections.
+- `src/store.js` commits reviews, run history, quarantine changes and checkpoints together.
 - `src/output.js` writes data and reports without overwriting previous runs.
 - `test/` exercises the adapters with simulated pages and uses temporary directories for file tests. The tests do not verify current website access or live selectors.
