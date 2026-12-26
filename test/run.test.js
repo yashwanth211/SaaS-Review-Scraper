@@ -16,7 +16,7 @@ function fixture(t, status) {
     async newContext() { return { newPage: async () => ({}) }; },
     async close() { this.closed = true; }
   };
-  const reviews = ['SUCCESS', 'PARTIAL_SUCCESS'].includes(status) ? [{ title: 'Saved' }] : [];
+  const reviews = ['SUCCESS', 'PARTIAL_SUCCESS'].includes(status) ? [{ title: 'Saved', date: '2025-02-10', description: 'Works' }] : [];
   const scrape = async () => ({ reviews, report: { status, extracted: reviews.length } });
   return { outputDir, dbPath: ':memory:', browser, launch: async () => browser, strategies: { g2: scrape } };
 }
@@ -29,7 +29,7 @@ test('a second run keeps the previous data and report', async t => {
   assert.ok(deps.browser.closed);
   assert.notEqual(first.dataPath, second.dataPath);
   assert.equal(fs.readdirSync(deps.outputDir).length, 4);
-  assert.deepEqual(read(first.dataPath), [{ title: 'Saved' }]);
+  assert.deepEqual(read(first.dataPath).map(row => row.title), ['Saved']);
   assert.equal(read(first.reportPath).status, 'SUCCESS');
 });
 

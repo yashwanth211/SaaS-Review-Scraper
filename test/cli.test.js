@@ -16,8 +16,8 @@ function fixture(t) {
     close: async () => {}
   });
   const rows = [
-    { sourceReviewId: 'a', date: '2025-08-30', title: 'First' },
-    { sourceReviewId: 'b', date: '2025-09-01', title: 'New' }
+    { description: 'Works', sourceReviewId: 'a', date: '2025-08-30', title: 'First' },
+    { description: 'Works', sourceReviewId: 'b', date: '2025-09-01', title: 'New' }
   ];
   const g2 = async (page, product, range) => {
     const reviews = rows.filter(row => range.includes(row.date));

@@ -63,7 +63,8 @@ test('page duplicates count as skips, last observation wins and edits only updat
   const rows = [review(1), review(1, { rating: '3/5' }), review(1, { rating: '3/5' })];
   const first = await load(rows);
   assert.deepEqual(totals(first.report), [1, 0, 2]);
-  assert.deepEqual(read(first.dataPath), [rows[2]]);
+  assert.deepEqual(read(first.dataPath), [{ ...rows[2], source: 'g2', product: 'slack',
+    ratingValue: 3, ratingMax: 5, ratingNormalized: 60 }]);
   assert.deepEqual(totals((await load(rows)).report), [0, 0, 3]);
   assert.deepEqual(totals((await load([review(1)])).report), [0, 1, 0]);
   assert.deepEqual(query('SELECT rating FROM reviews').map(r => r.rating), ['4/5']);
@@ -73,9 +74,9 @@ test('native identifiers are scoped by source and product, including URL aliases
   const { load, query } = fixture(t);
   await load([review(1)]);
   await load([review(1)], { ...full, company: 'zoom' });
-  await load([review(1)], { ...full, source: 'trustradius' });
+  await load([review(1, { rating: '8/10' })], { ...full, source: 'trustradius' });
   const alias = { ...full, source: 'TrustRadius', company: 'https://www.trustradius.com/products/Slack/reviews/?page=1' };
-  assert.deepEqual(totals((await load([review(1)], alias)).report), [0, 0, 1]);
+  assert.deepEqual(totals((await load([review(1, { rating: '8/10' })], alias)).report), [0, 0, 1]);
   assert.equal(query('SELECT * FROM reviews').length, 3);
   assert.equal(query('SELECT * FROM ingestion_checkpoints').length, 3);
 });
