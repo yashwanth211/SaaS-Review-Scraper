@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 const { parseArgs } = require('node:util');
+const { readAnalytics } = require('./analytics');
+const { productKey } = require('./identity');
 const { importReviews } = require('./import');
 const { reprocess } = require('./reprocess');
 const { run } = require('./run');
@@ -21,6 +23,8 @@ const usage = `Usage: node src/index.js --company <name or URL> --source <g2|cap
   --mode incremental   Resume from a successful full load. Omit both dates.
   --import <file.csv|file.json>  Import offline. Supply company and source. Omit mode and dates.
   --reprocess <id> --correction <file.json>  Correct one quarantined review offline.
+  --analytics [--company <name or URL>] [--source <g2|capterra|trustradius>]
+                       Print offline analytics as JSON. Both filters are optional.
   --require-rating     Quarantine missing ratings.
   --min-description-length <n>  Require at least n characters (default 1).
   -c, -s, -e           Short forms of --company, --start_date and --end_date.
@@ -33,6 +37,7 @@ async function execute(args, dependencies = {}) {
     options: {
       company: { type: 'string', short: 'c' },
       source: { type: 'string' },
+      analytics: { type: 'boolean' },
       import: { type: 'string' },
       reprocess: { type: 'string' },
       correction: { type: 'string' },
@@ -47,6 +52,19 @@ async function execute(args, dependencies = {}) {
   });
   if (values.help) return { exitCode: 0, message: usage };
   if (values.version) return { exitCode: 0, message: require('../package.json').version };
+  if (values.analytics) {
+    if (Object.keys(values).some(key => !['analytics', 'company', 'source'].includes(key))) {
+      throw new Error('Use --analytics with only optional --company and --source filters.');
+    }
+    for (const field of ['company', 'source']) {
+      if (values[field] !== undefined && !values[field].trim()) throw new Error('Empty --' + field + ' filter');
+    }
+    const product = values.company === undefined ? null : productKey(values.company);
+    const source = values.source?.trim().toLowerCase() ?? null;
+    if (source !== null && !Object.hasOwn(strategies, source)) throw new Error('Unsupported source: ' + source);
+    const result = readAnalytics({ product, source }, dependencies);
+    return { exitCode: 0, message: JSON.stringify(result) };
+  }
   if (values.import !== undefined &&
       ['mode', 'start_date', 'end_date', 'reprocess', 'correction'].some(key => values[key] !== undefined)) {
     throw new Error('Use --import without --mode, date options, --reprocess, or --correction.');
