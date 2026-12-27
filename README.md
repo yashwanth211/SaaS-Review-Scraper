@@ -121,6 +121,30 @@ This runs offline. Editable fields are `date`, `title`, `description`, `reviewer
 
 A repeated bad card produces a separate rejection per occurrence. Exceptions during extraction can leave only a partial payload. The current G2 adapter does not extract ratings, so requiring a rating will quarantine its cards.
 
+## Local review imports
+
+Import an explicitly authorized local file without launching a browser.
+
+```sh
+node src/index.js --import reviews.csv --company slack --source trustradius
+```
+
+Use a UTF-8 `.csv` or `.json` file (extensions are case insensitive; a BOM is allowed). JSON must be an array of records. CSV requires unique, canonical header names in any order. Required columns are `date` and `description`. Optional columns are `sourceReviewId`, `title`, `reviewer`, `rating`, `source` and `product`. CSV supports escaped quotes, quoted commas and newlines, and LF or CRLF. Blank records are skipped and blank optional values become null. Header-only CSV and `[]` are valid empty imports.
+
+Dates must be ISO calendar days and ratings must be strings on the source's scale. Use `g2`, `capterra` or `trustradius` as the source. Populated source and product fields must match the target. Unknown JSON fields are ignored by validation. Invalid records, including invalid types, are quarantined.
+
+Import mode supports the validation flags above. Omit date, mode and reprocess flags. Imports use the same validation, storage and export transaction as other ingestion runs. Identical replays skip records, and changes to native reviews retain history. Imports never advance source checkpoints. Existing files are never imported automatically.
+
+Reports include the input basename as `inputFile` and the SHA-256 of the raw bytes as `inputSha256`. The date window uses the minimum and maximum observed trimmed ISO dates, or the UTC run day when none are available.
+
+| Scenario | Expected result |
+| --- | --- |
+| Valid or empty import | Exit 0 |
+| Invalid records alongside valid records | Quarantine invalid records, retain valid records, exit 1 |
+| Identical replay or changed native review | Skip unchanged records or retain a new history version |
+| Malformed CSV quoting, headers or field counts | Fail before opening the database, write no output |
+| Any import | Leave source checkpoints unchanged |
+
 ## Extraction requirements
 
 - Accept real calendar dates in `YYYY-MM-DD` format. Include both endpoints using the review's published calendar date, even for timestamps with offsets.
@@ -177,6 +201,7 @@ For example, if a page contains five reviews and only two qualify, the counters 
 - `src/quality.js` enforces the schema and computes validation metrics.
 - `src/quarantine.js` migrates previous databases and manages rejection records.
 - `src/reprocess.js` handles offline corrections.
+- `src/import.js` and `src/import-file.js` handle local import runs and file parsing.
 - `src/history.js` manages review history and its initial backfill.
 - `src/store.js` commits reviews, run history, quarantine changes and checkpoints together.
 - `src/output.js` writes data and reports without overwriting previous runs.
