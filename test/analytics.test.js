@@ -113,7 +113,7 @@ test('analytics aggregates current clean reviews and compares successive edits w
     ] }
   });
 
-  const product = await report('-c', 'https://example.com/products/SLACK/reviews?sort=new');
+  const product = await report('--offline', '-c', 'https://example.com/products/SLACK/reviews?sort=new');
   assert.deepEqual(product.filters, { product: 'slack', source: null });
   assert.deepEqual(product.summary, totals(4, 3, 36.67));
   assert.deepEqual(product.history, { ...edits(6, 1, 2), monthly: [
@@ -126,7 +126,7 @@ test('analytics aggregates current clean reviews and compares successive edits w
   assert.deepEqual(source.summary, totals(3, 2, 50.7));
   assert.equal(source.history.edits, 5);
 
-  assert.deepEqual(await report('--company', ' Slack ', '--source', 'TrustRadius'), {
+  assert.deepEqual(await report('--offline', '--company', ' Slack ', '--source', 'TrustRadius'), {
     filters: { product: 'slack', source: 'trustradius' },
     summary: totals(2, 1, 70),
     monthly: [{ month: '2025-01', ...totals(1, 1, 70) }, { month: '2025-03', ...totals(1, 0, null) }],
@@ -185,6 +185,8 @@ test('analytics rejects ingestion and validation options before opening a databa
     await assert.rejects(analytics(...args), /analytics.*(?:without|cannot|does not|only)/i, args[0]);
   }
   await assert.rejects(analytics('--source', 'other'), /unsupported source/i);
+  await assert.rejects(analytics('--config', 'sources.json'), /company/i);
+  await assert.rejects(analytics('--offline', '--config', 'sources.json'), /offline|config/i);
   assert.equal(fs.existsSync(outputDir), false);
 });
 
