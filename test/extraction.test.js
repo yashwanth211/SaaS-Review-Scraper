@@ -27,7 +27,7 @@ function card(date, body = 'Useful product') {
   };
 }
 
-function browserPage(pages, status = 200) {
+function browserPage(pages, status = 200, nextControls = []) {
   let index = 0;
   return {
     async goto() { return { status: () => status }; },
@@ -39,15 +39,27 @@ function browserPage(pages, status = 200) {
     async evaluate() {},
     async waitForFunction() { if (!pages[index]?.length) throw timeout(); },
     locator(selector) {
-      const next = selector.includes('Next');
+      if (selector.includes('Next')) {
+        const controls = (nextControls[index] ?? (index + 1 < pages.length ? [{}] : []))
+          .map(({ visible = true, enabled = true }) => ({
+            async isVisible() { return visible; },
+            async isEnabled() { return enabled; },
+            async click() {
+              assert.ok(visible && enabled, 'only a visible, enabled Next control can be clicked');
+              index++;
+            }
+          }));
+        return {
+          first() { return controls[0] ?? { async isVisible() { return false; } }; },
+          async all() { return controls; }
+        };
+      }
       return {
         first() { return this; },
         async all() { return pages[index]; },
         async allInnerTexts() { return ['Page ' + index]; },
-        async count() { return next ? Number(index + 1 < pages.length) : pages[index].length; },
-        async isVisible() { return next && index + 1 < pages.length; },
-        async isEnabled() { return true; },
-        async click() { index++; }
+        async count() { return pages[index].length; },
+        async isVisible() { return false; }
       };
     }
   };
@@ -77,6 +89,29 @@ for (const [name, scrape, old, valid] of [
     assert.equal(invalid.report.status, 'FAILED');
     assert.equal(invalid.report.invalidDates, 2);
     assert.deepEqual(invalid.reviews, []);
+  });
+}
+
+for (const [name, scrape, date] of [
+  ['Capterra', capterra, '11 August 2025'],
+  ['TrustRadius', trustradius, 'August 11, 2025']
+]) {
+  test(name + ' follows a visible Next control after a hidden match', async () => {
+    const page = browserPage([[card(date)], [card(date, 'Second page')]], 200, [
+      [{ visible: false }, { visible: true }],
+      [{ enabled: false }]
+    ]);
+    const { reviews, report } = await scrape(page, 'slack', range);
+    assert.equal(report.status, 'SUCCESS');
+    assert.equal(report.pages, 2);
+    assert.deepEqual(reviews.map(review => review.description), ['Useful product', 'Second page']);
+  });
+
+  test(name + ' completes at a disabled final Next control', async () => {
+    const page = browserPage([[card(date)]], 200, [[{ enabled: false }]]);
+    const { report } = await scrape(page, 'slack', range);
+    assert.equal(report.status, 'SUCCESS');
+    assert.equal(report.pages, 1);
   });
 }
 
