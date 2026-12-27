@@ -1,5 +1,7 @@
 # SaaS Review Scraper
 
+[Current work](STATUS.md) · [Contributor and agent guide](AGENTS.md)
+
 SaaS Review Scraper is a modular CLI tool designed to extract customer reviews from major SaaS platforms like **G2**, **Capterra**, and **TrustRadius**.
 I built this project to demonstrate a robust approach to web scraping, focusing on modular architecture and reliable data extraction.
 
