@@ -15,13 +15,15 @@
 | Identity, SQLite and exports | `identity.js`, `store.js`, `output.js` | `ingestion.test.js`, `run.test.js` |
 | Review history and migration | `history.js`, `store.js` | `history.test.js` |
 | Offline analytics | `analytics.js`, `index.js` | `analytics.test.js` |
+| Company review workflow and source configuration | `workflow.js`, `source-config.js`, `index.js`, `analytics.js` | `workflow.test.js` |
 
 ## Make a change
 
 - For behavior changes, define the requirement and acceptance examples first. Add a failing test, verify the failure, implement the smallest fix, then refactor. Keep source-specific logic in adapters and shared rules independently testable.
 - Use Node.js 24+. Run a focused test such as `node --test test/ingestion.test.js`, then `npm test` for code changes. For docs alone, check links, paths and claims against the target branch.
 - Keep tests offline and databases disposable. Only run authorized live collection. Report live checks separately from fixture results.
-- Route analytics before ingestion. Keep analytics read-only, use the initialized database and current clean view, and reject ingestion and validation flags. Never launch a browser or update checkpoints for analytics.
+- Route analytics before ingestion. Explicit company analytics refreshes authorized configured sources unless `--offline` is supplied. Plain analytics and offline analytics remain read-only. Validate the entire configuration before writes or browser launch, and reject ingestion and validation flags in analytics. Keep the analytics reader read-only.
+- Keep source configuration and workflow orchestration separate from the adapter registry. Use ordinary Playwright only for authorized web sources. G2 web collection remains on hold.
 - Obtain explicit permission to “take control of your laptop” before any desktop or browser control.
 - Preserve replay safety. Keep ambiguous reviews distinct, quarantine invalid cards, and never advance a checkpoint on partial results. Test rollback when changing persistence.
 

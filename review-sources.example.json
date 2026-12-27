@@ -1,0 +1,12 @@
+{
+  "companies": {
+    "slack": [
+      {
+        "source": "trustradius",
+        "kind": "file",
+        "file": "examples/slack-synthetic.csv",
+        "authorized": true
+      }
+    ]
+  }
+}
