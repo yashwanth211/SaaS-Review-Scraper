@@ -10,9 +10,9 @@ PR #7 CI is active. Verify its latest result before merging.
 
 ## Verification and next action
 
-- 52 tests passed on the review-history feature branch.
-- 15 local Chrome fixture reports matched. Migration passed on copies of two archived databases.
-- Verify Capterra and TrustRadius using offline fixtures only until live access is authorized. G2 remains on hold.
+- All 58 tests passed in the working copy, including 24 focused extraction and date tests. Capterra and TrustRadius fixtures cover hidden and disabled Next controls, a single click per page, and a disabled final control.
+- In earlier verification, 15 local Chrome fixture reports matched and migration passed on copies of two archived databases.
+- This pass used offline fixtures. Verify pagination on real Capterra and TrustRadius examples once live access is authorized. G2 remains on hold.
 - Obtain explicit permission to “take control of your laptop” before desktop or browser control.
 
 Refresh this handoff after a merge or significant verification run.

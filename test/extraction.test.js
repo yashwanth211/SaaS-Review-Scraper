@@ -96,16 +96,18 @@ for (const [name, scrape, date] of [
   ['Capterra', capterra, '11 August 2025'],
   ['TrustRadius', trustradius, 'August 11, 2025']
 ]) {
-  test(name + ' follows a visible Next control after a hidden match', async () => {
-    const page = browserPage([[card(date)], [card(date, 'Second page')]], 200, [
-      [{ visible: false }, { visible: true }],
-      [{ enabled: false }]
-    ]);
-    const { reviews, report } = await scrape(page, 'slack', range);
-    assert.equal(report.status, 'SUCCESS');
-    assert.equal(report.pages, 2);
-    assert.deepEqual(reviews.map(review => review.description), ['Useful product', 'Second page']);
-  });
+  for (const [state, unavailable] of [['hidden', { visible: false }], ['disabled', { enabled: false }]]) {
+    test(name + ' follows one enabled, visible Next control after a ' + state + ' match', async () => {
+      const page = browserPage([[card(date)], [card(date, 'Second page')]], 200, [
+        [unavailable, {}, {}],
+        [{ enabled: false }]
+      ]);
+      const { reviews, report } = await scrape(page, 'slack', range);
+      assert.equal(report.status, 'SUCCESS');
+      assert.equal(report.pages, 2);
+      assert.deepEqual(reviews.map(review => review.description), ['Useful product', 'Second page']);
+    });
+  }
 
   test(name + ' completes at a disabled final Next control', async () => {
     const page = browserPage([[card(date)]], 200, [[{ enabled: false }]]);
