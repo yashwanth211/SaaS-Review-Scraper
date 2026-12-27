@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { matchReviews, contentHash } = require('./identity');
 const { quarantineStore, migrate } = require('./quarantine');
+const { historyStore } = require('./history');
 const { nextCheckpoint } = require('./window');
 
 const schema = `
@@ -40,6 +41,7 @@ function openStore(filename) {
 function createStore(db) {
   const quarantine = quarantineStore(db);
   migrate(db, quarantine);
+  const history = historyStore(db);
   const readCheckpoint = db.prepare(
     'SELECT through_date FROM ingestion_checkpoints WHERE source = ? AND product = ?'
   );
@@ -103,6 +105,7 @@ function createStore(db) {
         upsert.run(source, product, id, hash, row.date ?? null, row.title ?? null,
           row.description ?? null, row.rating ?? null, row.reviewer ?? null, runId,
           row.ratingValue, row.ratingMax, row.ratingNormalized);
+        history.append(source, product, id, report.startedAt);
         if (existing) counts.updated++;
         else counts.inserted++;
       }

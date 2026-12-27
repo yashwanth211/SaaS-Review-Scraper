@@ -12,12 +12,14 @@
 | Dates and incremental coverage | `dates.js`, `window.js` | `dates.test.js`, `ingestion.test.js` |
 | Validation and corrections | `quality.js`, `quarantine.js`, `reprocess.js` | `quality.test.js` |
 | Identity, SQLite and exports | `identity.js`, `store.js`, `output.js` | `ingestion.test.js`, `run.test.js` |
+| Review history and migration | `history.js`, `store.js` | `history.test.js` |
 
 ## Make a change
 
 - For behavior changes, define the requirement and acceptance examples first. Add a failing test, verify the failure, implement the smallest fix, then refactor. Keep source-specific logic in adapters and shared rules independently testable.
 - Use Node.js 24+. Run a focused test such as `node --test test/ingestion.test.js`, then `npm test` for code changes. For docs alone, check links, paths and claims against the target branch.
 - Keep tests offline and databases disposable. Only run authorized live collection. Report live checks separately from fixture results.
+- Obtain explicit permission to “take control of your laptop” before any desktop or browser control.
 - Preserve replay safety. Keep ambiguous reviews distinct, quarantine invalid cards, and never advance a checkpoint on partial results. Test rollback when changing persistence.
 
 ## Keep handoffs small

@@ -39,7 +39,7 @@ node src/index.js --company slack --source trustradius --mode incremental
 
 - Full runs scan the requested dates and upsert matching reviews. They never clear existing rows.
 - Incremental runs derive both dates from the previous checkpoint and today's UTC date. They revisit the checkpoint day and the preceding seven calendar days. Omit both date flags in this mode. Sites may still require all pages to be read. Use a full backfill for older edits and late arrivals.
-- The local database in `output/reviews.sqlite` has four tables. `reviews` stores the latest version, `ingestion_runs` records run statistics and `ingestion_checkpoints` tracks successful coverage per source and product. `review_quarantine` stores rejected cards and tracks corrections. Keep this file between runs. Existing JSON files are not imported automatically.
+- The local database in `output/reviews.sqlite` has five tables. `review_history` stores historical versions, `reviews` stores the latest version, `ingestion_runs` records run statistics and `ingestion_checkpoints` tracks successful coverage per source and product. `review_quarantine` stores rejected cards and tracks corrections. Keep this file between runs. Existing JSON files are not imported automatically.
 - Prefer a native review ID when provided by a card. Otherwise use a fingerprint of the reviewer and publication day. For anonymous cards, use the title as an extra discriminator, or the body if no useful title exists. Fallback identity is approximate. If the same fallback key has different titles or descriptions, keep both observations under separate IDs and list the ambiguous group in `identityConflicts` in the run report. This applies within a batch and across runs. A genuine text edit without a native ID can appear as another review. Check flagged groups before aggregating.
 - An independent content hash detects edits. For native IDs, edits still update one row. For fallback IDs, matching title and body text (ignoring extra whitespace) identify the same observation, so rating-only changes update that row. Repeated observations within a batch use the last value. Two authors with the same display name, date and identical text remain indistinguishable without a stable source ID. Each JSON snapshot contains one copy per identity, including unchanged reviews. The report counts every valid card exactly once across `inserted`, `updated` and `skipped`. Skips include duplicates and unchanged rows.
 - Complete runs, including verified empty ranges, can advance a checkpoint through the requested end date, capped at today. A backfill cannot move it backward or jump over a gap. Partial runs keep usable records but never advance the checkpoint. Retrying is safe.
@@ -57,6 +57,37 @@ node src/index.js --company slack --source trustradius --mode incremental
 | Same ID on a different source or product | Separate rows and checkpoints |
 | Failed or partial run followed by retry | Checkpoint holds until success, no duplicate rows |
 | Review published during the overlap arrives late | Captured on the next incremental run |
+
+## Review history
+
+Keep a Type 2 history in `review_history` while preserving the existing current views. No new CLI options are needed.
+
+- Key each version by `source`, `product`, `review_id` and 1-based `version`. Store a full typed snapshot of the `clean_reviews` columns, including `rating_normalized` and `last_changed_run`.
+- Use inclusive `valid_from` and exclusive `valid_to` as UTC ISO timestamps with milliseconds. The current version has `valid_to` NULL and `is_current` 1. Closed versions have `is_current` 0.
+- Use the run observation time for each change. If it ties or precedes the previous boundary, use that boundary plus 1 ms.
+- On first open, backfill valid existing rows with the last changed run's `started_at` when available, otherwise the migration time. Older versions cannot be reconstructed.
+- Create versions only for inserted or changed valid rows, including successful corrections and valid rows from partial runs. Replays, invalid rows and failed exports create no versions. Fallback IDs follow the existing ambiguity rules.
+
+### Acceptance checks
+
+| Scenario | Expected result |
+| --- | --- |
+| Insert, edit, replay | Versions 1 and 2 remain, with one current row |
+| Tied or regressing observation time | New boundary is 1 ms after the previous boundary |
+| First open on an existing database | One version per valid row, using the run start or migration time |
+| Correction or partial run with valid changes | Versions are recorded for committed changes |
+| Invalid row or failed export | No version is added |
+
+Query the state at a UTC instant using the same timestamp format as the stored boundaries.
+
+~~~sql
+SELECT *
+FROM review_history
+WHERE valid_from <= '2025-06-01T12:00:00.000Z'
+  AND (valid_to IS NULL OR valid_to > '2025-06-01T12:00:00.000Z')
+  AND source = 'g2' AND product = 'slack'
+ORDER BY review_id;
+~~~
 
 ## Review data quality
 
@@ -146,6 +177,7 @@ For example, if a page contains five reviews and only two qualify, the counters 
 - `src/quality.js` enforces the schema and computes validation metrics.
 - `src/quarantine.js` migrates previous databases and manages rejection records.
 - `src/reprocess.js` handles offline corrections.
+- `src/history.js` manages review history and its initial backfill.
 - `src/store.js` commits reviews, run history, quarantine changes and checkpoints together.
 - `src/output.js` writes data and reports without overwriting previous runs.
 - `test/` exercises the adapters with simulated pages and uses temporary directories for file tests. The tests do not verify current website access or live selectors.
