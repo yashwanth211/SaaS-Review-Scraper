@@ -7,6 +7,7 @@
 
 | Change | Start in `src/` | Tests in `test/` |
 | --- | --- | --- |
+| Local review imports | `import.js`, `import-file.js`, `index.js` | `import.test.js` |
 | CLI and run lifecycle | `index.js`, `run.js` | `cli.test.js`, `run.test.js` |
 | Source selectors, pagination, access errors | `scrapers/`, `extract.js` | `extraction.test.js` |
 | Dates and incremental coverage | `dates.js`, `window.js` | `dates.test.js`, `ingestion.test.js` |
