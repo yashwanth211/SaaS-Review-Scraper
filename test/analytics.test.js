@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -152,6 +153,26 @@ test('analytics returns empty aggregates for an initialized database without rev
     ratingDistribution: distribution(0, 0, 0, 0, 0),
     history: { ...edits(0, 0, 0), monthly: [] }
   });
+});
+
+test('the CLI prints one JSON report and assigns exact rating cutoffs to the lower bin', async t => {
+  const { load, outputDir, snapshot } = fixture(t);
+  const scores = [0, 2, 2.01, 4, 4.01, 6, 6.01, 8, 8.01, 10];
+  await load('slack', 'trustradius', scores.map((score, i) => review(String(i), '2025-03-01', `${score}/10`)));
+  const before = snapshot();
+  const project = path.dirname(outputDir);
+  const src = path.join(project, 'src');
+  fs.cpSync(path.join(__dirname, '../src'), src, { recursive: true });
+
+  const stdout = execFileSync(process.execPath, [path.join(src, 'index.js'), '--analytics'], {
+    cwd: project, encoding: 'utf8', timeout: 10000
+  });
+  const lines = stdout.trimEnd().split(/\r?\n/);
+  assert.equal(lines.length, 1);
+  const report = JSON.parse(lines[0]);
+  assert.deepEqual(report.summary, totals(10, 10, 50.04));
+  assert.deepEqual(report.ratingDistribution, distribution(2, 2, 2, 2, 2));
+  assert.deepEqual(snapshot(), before);
 });
 
 test('analytics rejects ingestion and validation options before opening a database', async t => {
