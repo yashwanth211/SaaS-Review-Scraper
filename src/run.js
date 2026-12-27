@@ -37,7 +37,7 @@ async function extract(launch, scrape, company, range) {
 async function run(options, {
   launch, strategies, outputDir = path.join(__dirname, '../output'),
   dbPath = path.join(outputDir, 'reviews.sqlite'), now = () => new Date(),
-  connect = openStore, save = saveRun
+  connect = openStore, save = saveRun, autoWindow = false
 }) {
   const rules = rulesFor(options);
   const source = options.source.toLowerCase();
@@ -48,7 +48,12 @@ async function run(options, {
   try {
     const startedAt = started.toISOString();
     const previous = store.checkpoint(source, product);
-    const { mode, startDate, endDate, range } = planWindow(options, previous, startedAt.slice(0, 10));
+    const today = startedAt.slice(0, 10);
+    let windowOptions = options;
+    if (autoWindow) {
+      windowOptions = previous ? { mode: 'incremental' } : { start_date: options.start_date, end_date: today };
+    }
+    const { mode, startDate, endDate, range } = planWindow(windowOptions, previous, today);
     const { reviews, report, rejected } = await extract(launch, strategies[source], options.company, range);
     Object.assign(report, {
       runId: randomUUID(), rules, source, product, mode, startDate, endDate,

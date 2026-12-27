@@ -26,14 +26,19 @@ function openAnalyticsDatabase(dbPath) {
 }
 
 function readAnalytics(filters, {
-  outputDir = path.join(__dirname, '../output'), dbPath = path.join(outputDir, 'reviews.sqlite')
+  outputDir = path.join(__dirname, '../output'), dbPath = path.join(outputDir, 'reviews.sqlite'), sources
 } = {}) {
   const { product, source } = filters;
   const conditions = [
     ['review.product = ?', product], ['review.source = ?', source]
   ].filter(([, value]) => value !== null);
-  const filterSql = conditions.map(([clause]) => `AND ${clause}`).join(' ');
+  const clauses = conditions.map(([clause]) => clause);
   const parameters = conditions.map(([, value]) => value);
+  if (sources !== undefined) {
+    clauses.push(sources.length ? `review.source IN (${sources.map(() => '?').join(', ')})` : '0');
+    parameters.push(...sources);
+  }
+  const filterSql = clauses.map(clause => `AND ${clause}`).join(' ');
   const db = openAnalyticsDatabase(dbPath);
 
   try {
