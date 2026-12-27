@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 const { parseArgs } = require('node:util');
+const { importReviews } = require('./import');
 const { reprocess } = require('./reprocess');
 const { run } = require('./run');
 const strategies = {
@@ -18,6 +19,7 @@ function launch() {
 const usage = `Usage: node src/index.js --company <name or URL> --source <g2|capterra|trustradius>
   --mode full          Supply --start_date and --end_date (YYYY-MM-DD). Default mode.
   --mode incremental   Resume from a successful full load. Omit both dates.
+  --import <file.csv|file.json>  Import offline. Supply company and source. Omit mode and dates.
   --reprocess <id> --correction <file.json>  Correct one quarantined review offline.
   --require-rating     Quarantine missing ratings.
   --min-description-length <n>  Require at least n characters (default 1).
@@ -31,6 +33,7 @@ async function execute(args, dependencies = {}) {
     options: {
       company: { type: 'string', short: 'c' },
       source: { type: 'string' },
+      import: { type: 'string' },
       reprocess: { type: 'string' },
       correction: { type: 'string' },
       'require-rating': { type: 'boolean' },
@@ -44,6 +47,10 @@ async function execute(args, dependencies = {}) {
   });
   if (values.help) return { exitCode: 0, message: usage };
   if (values.version) return { exitCode: 0, message: require('../package.json').version };
+  if (values.import !== undefined &&
+      ['mode', 'start_date', 'end_date', 'reprocess', 'correction'].some(key => values[key] !== undefined)) {
+    throw new Error('Use --import without --mode, date options, --reprocess, or --correction.');
+  }
   if (values.reprocess !== undefined || values.correction !== undefined) {
     if (Object.keys(values).some(key => !['reprocess', 'correction'].includes(key))) {
       throw new Error('Use --reprocess and --correction without scraping options.');
@@ -52,6 +59,11 @@ async function execute(args, dependencies = {}) {
   }
   for (const field of ['company', 'source']) {
     if (!values[field]?.trim()) throw new Error('Missing --' + field);
+  }
+  if (values.import !== undefined) {
+    const source = values.source.toLowerCase();
+    if (!Object.hasOwn(strategies, source)) throw new Error('Unsupported source: ' + source);
+    return importReviews({ ...values, source }, dependencies);
   }
   return run(values, { strategies, launch, ...dependencies });
 }
