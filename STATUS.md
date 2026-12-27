@@ -4,18 +4,18 @@ Updated 2026-12-27.
 
 ## Repository state
 
-PR #8 merged with 58 CI tests. Type 2 history migration seeds one version per valid current review. Earlier edits cannot be reconstructed.
+The `feat/company-review-workflow` branch builds on the pending analytics work in PR #10. PR #10 remains pending, and the new branch depends on its read-only analytics contract. CI is pending.
 
-The `feat/offline-review-import` branch is pending review. It implements authorized local CSV and JSON ingestion.
+The company workflow refreshes explicitly authorized configured sources before querying stored clean reviews. The offline path remains read-only. The example configuration uses fictional TrustRadius-format records and requires no browser.
 
-## Verification and next action
+## Verification
 
-- All 67 tests passed locally, including nine focused import tests. CI is pending.
-- In earlier verification, 15 local Chrome fixture reports matched and migration passed on copies of two archived databases.
-- This pass used offline tests. No laptop control or live collection was used. Verify pagination on real Capterra and TrustRadius examples only once live access is authorized. G2 remains on hold.
-- Obtain explicit permission to “take control of your laptop” before desktop or browser control.
+- All 78 local tests passed, including six new workflow cases. The focused analytics and workflow run passed 11 tests.
+- The exact synthetic command ran in an isolated temporary project. The first run returned SUCCESS and inserted three reviews with an average score of 80. Replay skipped all three, retained three reviews and left the checkpoint table empty.
+- No live collection was verified. G2 web collection remains on hold.
 
-After import review, build an analytics layer on the current review view.
+## Next action
+
+Review and merge PR #10 before merging the dependent workflow branch. Check CI, then obtain permission and an actual matching Capterra or TrustRadius source before verifying live collection. Keep desktop or browser control subject to the explicit permission in AGENTS.md.
 
 Refresh this handoff after a merge or significant verification run.
-

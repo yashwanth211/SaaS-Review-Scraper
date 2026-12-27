@@ -9,7 +9,7 @@ I built this project to demonstrate a robust approach to web scraping, focusing 
 
 The core of the application is built using **Node.js** and **Playwright**. I structured the codebase using the **Strategy Design Pattern** to handle the differences between platforms.
 Since every site (G2, Capterra, etc.) has a completely different DOM structure and security mechanism, keeping the logic separated in the `src/scrapers/` folder makes the tool easy to maintain and extend. 
-If we needed to add a new source later, we wouldn't need to touch the main execution logic.
+The adapter registry is separate from workflow orchestration. Adding a source requires registering its adapter in the registry. Shared traversal and ingestion logic remain in their existing modules.
 
 ## How to Run
 
@@ -193,7 +193,8 @@ For example, if a page contains five reviews and only two qualify, the counters 
 
 ## Code layout
 
-- `src/index.js` parses CLI options and registers the browser and source strategies.
+- `src/index.js` parses CLI options and routes commands.
+- `src/workflow.js` coordinates company refreshes and analytics. `src/source-config.js` validates the authorized source configuration.
 - `src/run.js` validates input, controls the browser lifecycle and selects the exit code.
 - `src/scrapers/` defines each site's selectors and review fields.
 - `src/extract.js` handles page traversal, classification and counters.
@@ -206,3 +207,56 @@ For example, if a page contains five reviews and only two qualify, the counters 
 - `src/store.js` commits reviews, run history, quarantine changes and checkpoints together.
 - `src/output.js` writes data and reports without overwriting previous runs.
 - `test/` exercises the adapters with simulated pages and uses temporary directories for file tests. The tests do not verify current website access or live selectors.
+
+## Offline analytics
+
+```sh
+node src/index.js --analytics
+node src/index.js --analytics --offline --company slack --source trustradius
+```
+
+Plain analytics without a company and analytics with --offline read the initialized `output/reviews.sqlite` offline and writes one JSON object to stdout. Company and source filters are independently optional. Company uses the same product normalization as ingestion, and sources are `g2`, `capterra` and `trustradius`. Do not combine analytics with dates, mode, import, reprocessing, correction or validation flags. A missing or uninitialized database produces a clear error. An initialized database with no matching reviews is valid.
+
+The command performs no migrations, writes, browser launches, live scraping or checkpoint updates. Current metrics use only `clean_reviews`, excluding invalid and older versions.
+
+### JSON contract
+
+- `filters` contains `product` and `source`, with null for omitted filters.
+- `summary` contains `reviewCount`, `ratedCount`, `unratedCount` and `averageScore`. Scores are normalized to 0–100 and averages are rounded to two decimals. The average is null without ratings.
+- `monthly` contains `month` (publication YYYY-MM) and the same metrics. `byProduct`, `bySource` and `byProductSource` contain their corresponding keys and metrics.
+- Arrays are sorted by their keys ascending. Months without reviews are omitted.
+- `ratingDistribution` contains `{maxScore,count}` for upper bounds 20, 40, 60, 80 and 100. Each bin excludes its lower bound except the first includes zero. Fractional scores are included and missing ratings stay outside the bins.
+- `history` contains `edits`, `ratingChanges`, `increases`, `decreases` and `monthly` entries with `month`, `edits`, `ratingChanges`, `increases` and `decreases`. Each version above 1 paired with its preceding version for the same source, product and review ID counts as an edit in its `valid_from` observation month. Rating changes require two different non-null scores. Baselines and transitions involving missing ratings do not count as rating changes.
+
+For example, two current reviews rated 4/5 and 8/10 yield `{"reviewCount":2,"ratedCount":2,"unratedCount":0,"averageScore":80}` in `summary`. Both fall in the bin with `maxScore:80`.
+
+History begins at the first recorded observation or migration baseline. Earlier versions cannot be reconstructed. Analytics describes stored observations and does not verify live source data.
+
+## Company review workflow
+
+For an explicitly configured company, one command refreshes authorized sources and then analyzes the stored clean reviews.
+
+~~~powershell
+Copy-Item review-sources.example.json review-sources.json
+node src/index.js --analytics --company slack
+node src/index.js --analytics --company slack --source trustradius
+~~~
+
+The example uses three **fictional** reviews in `examples/slack-synthetic.csv`. Copying the example creates a local configuration. Edit it only for sources you have permission to use. The real `review-sources.json` is ignored by Git. Paths in a file entry are relative to the configuration file directory. To use another configuration for a company refresh, supply `--config <path>`. The default is `review-sources.json` in the current working directory.
+
+The configuration has a `companies` object keyed by normalized product name. Each value is an array with one entry per source. Supported source names are `g2`, `capterra` and `trustradius`. Every entry must explicitly set `authorized` to true. The example file entry uses `kind: "file"` and a local CSV or JSON path. A web entry uses `kind: "web"`, an exact HTTPS product `target` on the matching Capterra or TrustRadius host, and an ISO calendar `startDate`. Confirm the target and permission before enabling collection. G2 web collection remains on hold. Authorized G2 files are supported.
+
+Web collection uses ordinary Playwright and stops on access denial. The first run covers the configured start date through the current UTC day. After a successful baseline, subsequent runs use the existing incremental checkpoint and overlap. Partial runs do not advance checkpoints. File imports never advance web checkpoints. No live collection was verified for this workflow.
+
+The flow is configuration validation → selected source refreshes → clean stored reviews → analytics. Configuration and selection errors stop before writes or browser launch. `--source` selects a configured source for the company. Use `--analytics --offline` to query existing data without loading configuration or refreshing. Plain `--analytics` without a company is also read-only. Date, ingestion and validation flags are rejected in analytics mode.
+
+Company refresh returns one JSON object with `product`, `status`, `sourceResults`, `analyticsSources` and `analytics`. Each source result includes `source`, `kind` and `status`, with `report`, `reportPath`, `dataPath` or `error` when available. Source results describe the current refresh. Analytics includes accumulated valid current records for usable refreshed sources, including records from earlier runs. Complete sources, including verified empty results, and partial sources with valid records are usable. Failed and unconfigured sources are excluded. Analytics is null when no source is usable.
+
+| Acceptance scenario | Expected result |
+| --- | --- |
+| All selected sources complete, including verified empty | `SUCCESS`, exit 0 |
+| At least one usable source and at least one failure or partial result | `PARTIAL_SUCCESS`, exit 1 |
+| No usable source | `FAILED`, exit 1, analytics null |
+| Missing configuration, unknown company or invalid configuration | Fail before writes or browser launch |
+| Offline or no-company analytics | No writes, browser launch or checkpoint updates |
+| Repeat a file or successful web refresh | Deduplicate stored reviews; web resumes from its checkpoint |

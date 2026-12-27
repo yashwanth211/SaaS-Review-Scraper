@@ -1,0 +1,4 @@
+sourceReviewId,date,title,reviewer,description,rating
+synthetic-001,2025-01-10,Example A,Synthetic reviewer A,Fictional example for workflow testing.,8/10
+synthetic-002,2025-02-15,Example B,Synthetic reviewer B,Fictional example with a lower score.,6/10
+synthetic-003,2025-03-20,Example C,Synthetic reviewer C,Fictional example with a higher score.,10/10
