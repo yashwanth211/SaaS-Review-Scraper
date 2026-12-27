@@ -42,14 +42,16 @@ async function collectCard(card, adapter, range, reviews, report, rejected) {
 }
 
 async function advance(page, adapter, previous) {
-  const next = page.locator(adapter.next).first();
-  if (!await next.isVisible() || !await next.isEnabled()) return false;
-  await next.click({ timeout: PAGE_TIMEOUT });
-  await page.waitForFunction(({ selector, previous }) => {
-    const cards = Array.from(document.querySelectorAll(selector));
-    return cards.length > 0 && JSON.stringify(cards.map(c => c.innerText)) !== previous;
-  }, { selector: adapter.card, previous }, { timeout: PAGE_TIMEOUT });
-  return true;
+  for (const next of await page.locator(adapter.next).all()) {
+    if (!await next.isVisible() || !await next.isEnabled()) continue;
+    await next.click({ timeout: PAGE_TIMEOUT });
+    await page.waitForFunction(({ selector, previous }) => {
+      const cards = Array.from(document.querySelectorAll(selector));
+      return cards.length > 0 && JSON.stringify(cards.map(c => c.innerText)) !== previous;
+    }, { selector: adapter.card, previous }, { timeout: PAGE_TIMEOUT });
+    return true;
+  }
+  return false;
 }
 
 // Each site supplies just its URL, selectors and card readers.

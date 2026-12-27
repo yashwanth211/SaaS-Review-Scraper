@@ -124,7 +124,7 @@ A repeated bad card produces a separate rejection per occurrence. Exceptions dur
 ## Extraction requirements
 
 - Accept real calendar dates in `YYYY-MM-DD` format. Include both endpoints using the review's published calendar date, even for timestamps with offsets.
-- Check every card on every available page, including reviews listed after an older review. Count missing or invalid dates separately and never substitute today's date.
+- Check every card on every available page, including reviews listed after an older review. Follow the first visible, enabled Next control and end pagination when none is available. Count missing or invalid dates separately and never substitute today's date.
 - Report the run status, pages processed, cards discovered, reviews saved, out-of-range cards, invalid dates and extraction failures. The four card counts must sum to the number discovered on completed pages.
 - Return exit code 0 for success or a verified empty range. A missing review container, HTTP error, timeout or failed extraction must produce a nonzero exit code. Stop on access denial. Never wait indefinitely for user input.
 - Keep the reviews JSON array separate from its run report. Preserve good records on partial runs and keep earlier runs intact. A failed run without usable data should write only a report.
