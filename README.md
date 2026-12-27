@@ -9,7 +9,7 @@ I built this project to demonstrate a robust approach to web scraping, focusing 
 
 The core of the application is built using **Node.js** and **Playwright**. I structured the codebase using the **Strategy Design Pattern** to handle the differences between platforms.
 Since every site (G2, Capterra, etc.) has a completely different DOM structure and security mechanism, keeping the logic separated in the `src/scrapers/` folder makes the tool easy to maintain and extend. 
-If we needed to add a new source later, we wouldn't need to touch the main execution logic.
+Adding a source requires registering its adapter in src/index.js. Shared traversal and ingestion logic remain in their existing modules.
 
 ## How to Run
 
@@ -206,3 +206,27 @@ For example, if a page contains five reviews and only two qualify, the counters 
 - `src/store.js` commits reviews, run history, quarantine changes and checkpoints together.
 - `src/output.js` writes data and reports without overwriting previous runs.
 - `test/` exercises the adapters with simulated pages and uses temporary directories for file tests. The tests do not verify current website access or live selectors.
+
+## Offline analytics
+
+```sh
+node src/index.js --analytics
+node src/index.js --analytics --company slack --source trustradius
+```
+
+Analytics reads the initialized `output/reviews.sqlite` offline and writes one JSON object to stdout. Company and source filters are independently optional. Company uses the same product normalization as ingestion, and sources are `g2`, `capterra` and `trustradius`. Do not combine analytics with dates, mode, import, reprocessing, correction or validation flags. A missing or uninitialized database produces a clear error. An initialized database with no matching reviews is valid.
+
+The command performs no migrations, writes, browser launches, live scraping or checkpoint updates. Current metrics use only `clean_reviews`, excluding invalid and older versions.
+
+### JSON contract
+
+- `filters` contains `product` and `source`, with null for omitted filters.
+- `summary` contains `reviewCount`, `ratedCount`, `unratedCount` and `averageScore`. Scores are normalized to 0–100 and averages are rounded to two decimals. The average is null without ratings.
+- `monthly` contains `month` (publication YYYY-MM) and the same metrics. `byProduct`, `bySource` and `byProductSource` contain their corresponding keys and metrics.
+- Arrays are sorted by their keys ascending. Months without reviews are omitted.
+- `ratingDistribution` contains `{maxScore,count}` for upper bounds 20, 40, 60, 80 and 100. Each bin excludes its lower bound except the first includes zero. Fractional scores are included and missing ratings stay outside the bins.
+- `history` contains `edits`, `ratingChanges`, `increases`, `decreases` and `monthly` entries with `month`, `edits`, `ratingChanges`, `increases` and `decreases`. Each version above 1 paired with its preceding version for the same source, product and review ID counts as an edit in its `valid_from` observation month. Rating changes require two different non-null scores. Baselines and transitions involving missing ratings do not count as rating changes.
+
+For example, two current reviews rated 4/5 and 8/10 yield `{"reviewCount":2,"ratedCount":2,"unratedCount":0,"averageScore":80}` in `summary`. Both fall in the bin with `maxScore:80`.
+
+History begins at the first recorded observation or migration baseline. Earlier versions cannot be reconstructed. Analytics describes stored observations and does not verify live source data.
